@@ -1,0 +1,4 @@
+# vendored abcjs fork
+src/js/abcjs/
+# a local, gitignored file
+src/js/transposer.js
