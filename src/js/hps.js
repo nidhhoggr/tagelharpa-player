@@ -1,4 +1,5 @@
 import utils from "./utils";
+
 const {
   debug,
   debugErr,
@@ -7,16 +8,14 @@ const {
 
 export default HPS;
 function HPS(wrapperName, options) {
-
   var self = Object.create(HPS.prototype);
 
   self.animReq = null;
 
   var deviceWidth,
         deviceHeight;
-        
-  self.originStyles = [];
 
+  self.originStyles = [];
 
   // Default Settings
   self.options = {
@@ -37,8 +36,8 @@ function HPS(wrapperName, options) {
   };
 
   // User defined options (might have more in the future)
-  if (options){
-    Object.keys(options).forEach(function(key){
+  if (options) {
+    Object.keys(options).forEach(function(key) {
       self.options[key] = options[key];
     });
   }
@@ -63,7 +62,7 @@ function HPS(wrapperName, options) {
     }
     else {
       // There is no children elements to swipe!
-      throw new Error("Selected wrapper does not contain any child object.")
+      throw new Error("Selected wrapper does not contain any child object.");
     }
 
     self.wrapper.rect = wrapper.getBoundingClientRect();
@@ -87,14 +86,13 @@ function HPS(wrapperName, options) {
     self.applyStyle(self.wrapper, {
       width: (self.options.sectionWidth || deviceWidth) * self.sections.length + self.options.sectionOffset
     });
-    for (var elem of self.sections){
+    for (var elem of self.sections) {
       self.applyStyle(elem, {
         float: 'left'
       });
       elem.classList.add(self.options.sectionClass);
-    };
-  }
-
+    }
+  };
 
   // Let me make your website as it was before kicking this script off
   var destroyStyles = function() {
@@ -103,12 +101,12 @@ function HPS(wrapperName, options) {
         self.applyStyle(self.originStyles[key].elem, self.originStyles[key].styles, false);
       }
     }
-    for (var elem of self.sections){
+    for (var elem of self.sections) {
       elem.classList.remove(self.options.sectionClass);
-    };
+    }
 
     self.originStyles = [];
-  }
+  };
 
   // Helper function, so the styling looks clean and lets us track changes
 
@@ -126,7 +124,7 @@ function HPS(wrapperName, options) {
   var hasWheelEvent = 'onwheel' in document;
   var hasMouseWheelEvent = 'onmousewheel' in document;
   var hasMouseMoveEvent = true;
-  
+
   var isFirefox = navigator.userAgent.indexOf('Firefox') > -1;
 
   self.mouseEvent = {
@@ -144,12 +142,12 @@ function HPS(wrapperName, options) {
 
     if (!self.options.scrollCallback) {
       self.targetX += -self.mouseEvent.deltaX || self.mouseEvent.deltaY;
-      self.targetX = Math.max( ((deviceWidth * self.sections.length) - deviceWidth) * -1, self.targetX);
+      self.targetX = Math.max(((deviceWidth * self.sections.length) - deviceWidth) * -1, self.targetX);
       self.targetX = Math.min(0, self.targetX);
     }
 
     self.animate(e);
-  }
+  };
 
   var onWheel = function(e) {
     // In Chrome and in Firefox (at least the new one)
@@ -158,7 +156,7 @@ function HPS(wrapperName, options) {
 
     // for our purpose deltamode = 1 means user is on a wheel mouse, not touch pad
     // real meaning: https://developer.mozilla.org/en-US/docs/Web/API/WheelEvent#Delta_modes
-    if(isFirefox && e.deltaMode == 1) {
+    if (isFirefox && e.deltaMode == 1) {
       self.mouseEvent.deltaX *= self.options.firefoxMult;
       self.mouseEvent.deltaY *= self.options.firefoxMult;
     }
@@ -167,7 +165,7 @@ function HPS(wrapperName, options) {
     self.mouseEvent.deltaY *= self.options.mouseMult;
 
     notify(e);
-  }
+  };
 
   var onMouseWheel = function(e) {
     // In Safari, IE and in Chrome if 'wheel' isn't defined
@@ -175,19 +173,19 @@ function HPS(wrapperName, options) {
     self.mouseEvent.deltaY = (e.wheelDeltaY) ? e.wheelDeltaY : e.wheelDelta;
 
     notify(e);
-  }
+  };
 
   // Just listen...
   self.setupListeners = function setupListeners() {
-    if(hasWheelEvent) document.addEventListener("wheel", onWheel);
-    if(hasMouseWheelEvent) document.addEventListener("mousewheel", onMouseWheel);
-  }
+    if (hasWheelEvent) document.addEventListener("wheel", onWheel);
+    if (hasMouseWheelEvent) document.addEventListener("mousewheel", onMouseWheel);
+  };
 
     // Stop listening!
   var destroyListeners = function() {
-    if(hasWheelEvent) document.removeEventListener("wheel", onWheel);
-    if(hasMouseWheelEvent) document.removeEventListener("mousewheel", onMouseWheel);
-  }
+    if (hasWheelEvent) document.removeEventListener("wheel", onWheel);
+    if (hasMouseWheelEvent) document.removeEventListener("mousewheel", onMouseWheel);
+  };
 
   // Or fire up user's callback
   self.destroy = function() {
@@ -196,7 +194,7 @@ function HPS(wrapperName, options) {
   };
 
   return self;
-};
+}
 
 HPS.prototype.addItems = function addItems({items, itemIterator, onFinish, firstEl, lastEl}) {
   const self = this;
@@ -218,10 +216,9 @@ HPS.prototype.addItems = function addItems({items, itemIterator, onFinish, first
       });
     }
   });
-}
+};
 
 HPS.prototype.animate = function animate(e) {
-
   const self = this;
 
   if (self.options.scrollCallback) {
@@ -232,7 +229,7 @@ HPS.prototype.animate = function animate(e) {
     isNaN(self.currentX) || self.currentX > -self.options.ease ? self.currentX = 0 : false;
     self.setScrollerXPos({xpos: self.currentX});
   }
-}
+};
 
 HPS.prototype.setScrollerXPos = function setScrollerXPos({xpos}) {
   const self = this;
@@ -241,7 +238,7 @@ HPS.prototype.setScrollerXPos = function setScrollerXPos({xpos}) {
   const c = self.wrapper.children;
   if (styling.width) {
     //get width of the noteScroller wrapper
-    const width = parseInt(styling.width.replace("px",""));
+    const width = parseInt(styling.width.replace("px", ""), 10);
     //get the direction of scrolling
     let isDirectionLtr;
     if (xpos < self.lastXpos) {
@@ -254,54 +251,44 @@ HPS.prototype.setScrollerXPos = function setScrollerXPos({xpos}) {
     if (!wouldExceedWidth) {
       setElTransformStyle({styling, xpos});
     }
-    else if (wouldExceedWidth && !isDirectionLtr) {//would exceed but scrolling left
+    else if (wouldExceedWidth && !isDirectionLtr) { //would exceed but scrolling left
       //debug({width, xpos}, width - (self.lastXpos - xpos));
-      const nextX = ((width - 1000) * -1); 
+      const nextX = ((width - 1000) * -1);
       self.currentX = nextX;
       self.targetX = nextX;
       setElTransformStyle({styling, xpos: nextX });
     }
-    else {//would exceed width
+    else { //would exceed width
       //debug(`${width} is less than ${xpos}`);
       setElTransformStyle({styling, xpos: (width - 800) * -1});
     }
   }
   self.lastXpos = xpos;
-}
+};
 
 function setElTransformStyle({styling, xpos}) {
   xpos = `translateX(${xpos}px) translateZ(0)`;
-  styling["transform"] = xpos;
-  styling["webkitTransform"] = xpos;
-  styling["mozTransform"] = xpos;
-  styling["msTransform"] = xpos;
+  styling.transform = xpos;
+  styling.webkitTransform = xpos;
+  styling.mozTransform = xpos;
+  styling.msTransform = xpos;
 }
 
 HPS.prototype.init = function() {
   const self = this;
   self.setupStyles();
   self.setupListeners();
-  self.animate()
+  self.animate();
   return self;
 };
 
+//Whether the event happened over the scroller. This used to read e.path, which
+//Chrome removed in v109, so wheel scrolling silently stopped working there.
 HPS.prototype.isHoveringWithinWrapper = function(e) {
-  if (!e) return false; 
-  const self = this;
-  let i, p, found = false;
-  for (i in e.path) {
-    p = e.path[i];
-    if (p && p.className && p.className.toString().includes(self.wrapperName.replace('.',''))) {
-      found = true;
-      break;
-    }
-    else if (i > 3) {
-      break;
-    } 
-  }
-
-  return found;
-}
+  const target = e?.target;
+  if (!target || !this.wrapper) return false;
+  return this.wrapper === target || !!this.wrapper.contains?.(target);
+};
 
 HPS.prototype.applyStyle = function applyStyle(elem, css, saveOrigin = true) {
   if (saveOrigin) {
@@ -324,4 +311,4 @@ HPS.prototype.applyStyle = function applyStyle(elem, css, saveOrigin = true) {
   }
 
   saveOrigin ? this.originStyles.push(currentElem) : false;
-}
+};

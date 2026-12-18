@@ -1,95 +1,61 @@
 import _ from "lodash";
-import config from "config";
 import utils from "./utils";
+import { bundledTunes } from "./abc-library";
+
 const {
   debug,
   debugErr,
   getInfoField,
+  isNumber,
 } = utils({from: "songs"});
 
 export const tempo = 80;
 export const transposition = 0;
 export const tuning = 0;
 
-let abcFiles = require.context("./../abc/", true, /\.abc$/);
-abcFiles = _.clone(abcFiles?.keys().filter(filename => !filename.includes("disabled")));
-const lowerCased = {};
-abcFiles?.forEach((val, key) => {
-  const filename = val.substring(2);
-  debug(filename);
-  if (!_.isNumber(filename[0])) {
-    const lk = "./" + _.lowerFirst(filename);
-    debug(lk);
-    abcFiles[key] = lk;
-    lowerCased[lk] = val;
-  }
-}); 
-
-debug(abcFiles);
-
-const preserved = [];
-
-const isDMCACompliant = (filename) => !(config.environment === "prod" && filename.includes("dmca-"));
-
-export function getAbc(file) {
-  if (!abcFiles.includes(file)) return;
-  if (lowerCased[file]) file = lowerCased[file];
-  const _file = file.replace("./","");
-  debug(`requiring ${_file}`);
-  if (!isDMCACompliant(_file)) {
-    debugErr(`Omitting ${_file} from DCMA non-compliance`);
-    return;
-  }
-  const abc = require(`./../abc/${_file}`);
-  abcFiles = _.without(abcFiles, file);
-  preserved.push(file);
-  return abc;
-}
-
-const abcSongs = [];
-abcFiles.sort((a,b) => a.localeCompare(b)).map( file => {
-  let abc = getAbc(file);
-  if (abc) {
-    debug(`loading file ${file}`);
-    abcSongs.push(abc);
-  }
-});
-
 function ABCSongs({ioc}) {
   this.ABCSong = ioc.ABCSong;
-  this.abcFiles = preserved;
-  this.abcSongs = abcSongs;
+  //copies: runtime songs are added to these, and instances must not share them
+  this.abcFiles = [...bundledTunes.abcFiles];
+  this.abcSongs = [...bundledTunes.abcSongs];
   //will store songs loaded (abc -> ABCSong) by thier index
   this.loaded = [];
   //stores an array of songs that were added at runtime
   this.runtimeSongs = [];
-  this.filenameToIndexMap = {};//stores an map of the index to the filename for preventing duplicately added songs
+  //maps a filename to its index, for preventing duplicately added songs. No prototype, so a
+  //filename like "constructor" is not found on it.
+  this.filenameToIndexMap = Object.create(null);
   //must provide set and get methods
   this.storage = new ioc.Storage({namespace: "abcSongs"});
 }
-  
+
+//Brings back the songs added in earlier sessions. They are only registered here: they are
+//already in storage (so storage is not rewritten, which a failure part way through would
+//truncate), and the song selector is built once afterwards by the player.
 ABCSongs.prototype.load = function load({playerInstance}) {
   this.playerInstance = playerInstance;
   const stored = this.storage.get();
-  if (stored) {
-    stored.map(({filename, song}) => {
-      debug(`Loading ${filename} from storage`);
-      this.addSong({filename, song});
-    });
-  }
-}
+  if (!Array.isArray(stored)) return;
+  stored.forEach((entry) => {
+    const {filename, song} = entry || {};
+    if (!_.isString(song)) return;
+    debug(`Loading ${filename} from storage`);
+    this.registerSong({filename, song});
+  });
+};
 
 export default ABCSongs;
 
 ABCSongs.prototype.loadSong = function({songIndex}) {
   let song;
-  if(this.loaded[songIndex]) {
+  if (this.loaded[songIndex]) {
     song = this.loaded[songIndex];
   }
   else if (this.abcSongs[songIndex]) {
     song = new this.ABCSong({
-      abc: this.abcSongs[songIndex], 
-      playerInstance: this.playerInstance
+      abc: this.abcSongs[songIndex],
+      playerInstance: this.playerInstance,
+      possibleTunings: this.playerInstance?.instrument?.possibleTunings,
     });
     if (song) {
       this.loaded[songIndex] = song;
@@ -102,36 +68,40 @@ ABCSongs.prototype.loadSong = function({songIndex}) {
     song.tuning ??= tuning;
     return song;
   }
-}
+};
 
-ABCSongs.prototype.addSong = function({filename, song, changeSong}) {
-  if(filename && this.filenameToIndexMap[filename]) {
-    const index = this.filenameToIndexMap[filename];
-    const loaded = this.loadSong({songIndex: index});
-    if (changeSong) {
-      this.playerInstance.currentTuneIndex = index;
-      this.playerInstance.changeSong({currentTuneIndex: index});
-    }
-    return {
-      index,
-      loaded,
-    }
+//Adds a runtime song to the list and returns its index. A filename that was added before is the
+//same song, and returns the index it already has (isNew: false).
+ABCSongs.prototype.registerSong = function({filename, song}) {
+  if (filename && filename in this.filenameToIndexMap) {
+    return {index: this.filenameToIndexMap[filename], isNew: false};
   }
-  let index = this.abcSongs.push(song);
-  index = index - 1;
-  const loaded = this.loadSong({songIndex: index});
-  const title = getInfoField(this.abcSongs[index], "T");
-  if (!filename) filename = `${_.snakeCase(title)}-${index}`;
+  const index = this.abcSongs.push(song) - 1;
+  if (!filename) filename = `${_.snakeCase(getInfoField(song, "T"))}-${index}`;
   this.abcFiles[index] = filename;
   this.filenameToIndexMap[filename] = index;
   this.runtimeSongs.push({filename, song});
-  this.storage.set(this.runtimeSongs);
-  const selector = this.playerInstance.domBinding.currentSong;
-  const opt = document.createElement("option");
-  opt.value = index;
-  opt.text = title || this.abcFiles[index];
-  selector.add(opt);
-  this.playerInstance.reloadSongSelector({playerInstance: this.playerInstance});
+  return {index, isNew: true};
+};
+
+//Saving is best effort (a full or disabled localStorage throws): the songs still work for this session.
+ABCSongs.prototype.persist = function persist() {
+  try {
+    this.storage.set(this.runtimeSongs);
+  }
+  catch (err) {
+    debugErr("Could not store the added songs", err);
+  }
+};
+
+ABCSongs.prototype.addSong = function({filename, song, changeSong}) {
+  const {index, isNew} = this.registerSong({filename, song});
+  const loaded = this.loadSong({songIndex: index});
+  if (isNew) {
+    this.persist();
+    //rebuilds the selector from the song list, so it includes this song
+    this.playerInstance.reloadSongSelector({playerInstance: this.playerInstance});
+  }
   if (changeSong) {
     this.playerInstance.currentTuneIndex = index;
     this.playerInstance.changeSong({currentTuneIndex: index});
@@ -140,14 +110,15 @@ ABCSongs.prototype.addSong = function({filename, song, changeSong}) {
     index,
     loaded
   };
-}
+};
 
+//Replaces the text of a runtime song. Anything else (a bundled song) cannot be changed, so
+//the edit is added as a new song.
 ABCSongs.prototype.editSong = function({songIndex, song, changeSong}) {
-  const loaded = this.getFromRuntime({songIndex});
-  let runtimeIndex;
-  if (loaded) runtimeIndex = _.findKey(this.runtimeSongs, (s) => s.filename === loaded.filename);
-  debug(loaded, songIndex, runtimeIndex);
-  if (!runtimeIndex) {
+  const runtime = this.getFromRuntime({songIndex});
+  const runtimeIndex = runtime ? _.findIndex(this.runtimeSongs, (s) => s.filename === runtime.filename) : -1;
+  debug(runtime, songIndex, runtimeIndex);
+  if (runtimeIndex < 0) {
     return this.addSong({song, changeSong});
   }
   const title = getInfoField(song, "T");
@@ -156,9 +127,14 @@ ABCSongs.prototype.editSong = function({songIndex, song, changeSong}) {
     filename,
     song
   };
+  //the song keeps its index but gets a new name; every place that knows it by name must follow
+  //(otherwise it is no longer found as a runtime song, and the next edit adds a duplicate)
+  delete this.filenameToIndexMap[runtime.filename];
+  this.filenameToIndexMap[filename] = songIndex;
+  this.abcFiles[songIndex] = filename;
   this.abcSongs[songIndex] = song;
   delete this.loaded[songIndex];
-  this.storage.set(this.runtimeSongs);
+  this.persist();
   this.playerInstance.reloadSongSelector({playerInstance: this.playerInstance});
   if (changeSong) {
     this.playerInstance.currentTuneIndex = songIndex;
@@ -166,44 +142,44 @@ ABCSongs.prototype.editSong = function({songIndex, song, changeSong}) {
   }
   return {
     index: songIndex,
-    loaded
+    loaded: this.loadSong({songIndex})
   };
-}
-
+};
 
 ABCSongs.prototype.getFromRuntime = function loadFromRuntime({songIndex}) {
   const filename = this.abcFiles[songIndex];
   if (filename) {
-    const filtered = _.filter( this.runtimeSongs, (s) => s.filename === filename);
-    if ( filtered?.length === 1) {
+    const filtered = _.filter(this.runtimeSongs, (s) => s.filename === filename);
+    if (filtered?.length === 1) {
       return filtered[0];
     }
   }
-}
+};
 
 ABCSongs.prototype.isRuntimeSong = function({songIndex, filename}) {
-  if (songIndex) {
+  if (isNumber(songIndex)) {
     filename = this.abcFiles[songIndex];
   }
-  const filtered = _.filter( this.runtimeSongs, (s) => s.filename === filename);
+  const filtered = _.filter(this.runtimeSongs, (s) => s.filename === filename);
   return filtered?.length === 1;
-}
+};
 
 ABCSongs.prototype.getCount = function() {
   return this.abcFiles.length;
-}
+};
 
 ABCSongs.prototype.clearPlayerDropdown = function({playerInstance, onFinish}) {
   const selector = playerInstance.domBinding.currentSong;
-  var length = selector.options.length;
-  for (let i = length-1; i >= 0; i--) {
+  var {length} = selector.options;
+  for (let i = length - 1; i >= 0; i--) {
       selector.options[i] = null;
   }
   onFinish?.({selector});
-}
+};
 
 ABCSongs.prototype.loadPlayerDropdown = function({playerInstance, onFinish}) {
-  this.clearPlayerDropdown({playerInstance, onFinish: ({selector}) => {
+  this.clearPlayerDropdown({playerInstance,
+onFinish: ({selector}) => {
     let title;
     for (var i in this.abcSongs) {
       title = getInfoField(this.abcSongs[i], "T");
@@ -214,4 +190,4 @@ ABCSongs.prototype.loadPlayerDropdown = function({playerInstance, onFinish}) {
     }
     onFinish?.();
   }});
-}
+};

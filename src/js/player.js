@@ -1,12 +1,13 @@
 import _ from "lodash";
 import utils from "./utils";
-const { 
+
+const {
   isMobileUserAgent,
-  isNumber, 
-  isPositiveNumber, 
+  isNumber,
+  isPositiveNumber,
   isFullScreen,
-  debug, 
-  debugErr, 
+  debug,
+  debugErr,
   location_getParameterByName,
   simulateClick,
   clickBinder,
@@ -29,7 +30,6 @@ function ABCPlayer({
   stateMgr,
   options
 }) {
-
   _.assign(this, arguments[0]);
 
   this.ldCover = new ioc.ldCover({root: ".ldcv"});
@@ -59,7 +59,7 @@ function ABCPlayer({
 
   //stores boolean flags of whether things are enabled
   this.isEnabled = {
-    scrolling: false,//overflow scroll is disabled by default for HPS
+    scrolling: false, //overflow scroll is disabled by default for HPS
     pageView: false,
     disableRepeatingSegments: false,
     disableDurationalMargins: false,
@@ -119,20 +119,20 @@ function ABCPlayer({
     "noteDiagram",
     "scrollingNotesWrapper",
     "YtLiteLoader"
-  ]
+  ];
 
   this.clientParamNames = [
-    "cci",//currentTuningIndex
-    "cti",//currentTuneIndex
-    "ctp",//currentTransposition
-    "ct",//currentTempo
-    "cni",//currentNoteIndex
-    "erc",//error reload count,
-    "imb",//isMobileBuild,
-    "pve",//pageViewEnabled
-    "drs",//disableRepeatingSegments
-    "ddm",//disableDurationalMargins
-    "fn",//filename
+    "cci", //currentTuningIndex
+    "cti", //currentTuneIndex
+    "ctp", //currentTransposition
+    "ct", //currentTempo
+    "cni", //currentNoteIndex
+    "erc", //error reload count,
+    "imb", //isMobileBuild,
+    "pve", //pageViewEnabled
+    "drs", //disableRepeatingSegments
+    "ddm", //disableDurationalMargins
+    "fn", //filename
   ];
 
   this.clientParams = {};
@@ -144,7 +144,6 @@ function ABCPlayer({
   this.abcOptions = {
     ...options.player.abcOptions,
     clickListener: (abcElem, tuneNumber, classes, analysis, drag, mouseEvent) => {
-      
       /*
       var output = "currentTrackMilliseconds: " + abcElem.currentTrackMilliseconds + "<br>" +
         "midiPitches: " + JSON.stringify(abcElem.midiPitches, null, 4) + "<br>" +
@@ -163,8 +162,8 @@ function ABCPlayer({
           const firstPitch = _.get(abcElem, "midiPitches[0]");
           if (firstPitch) {
             const currentNoteIndex = _.get(firstPitch, "ensIndexes[0]");
-            if (currentNoteIndex >= 0) 
-              this.noteScrollerItemOnClick(undefined, {currentNoteIndex});
+            if (currentNoteIndex >= 0)
+              { this.noteScrollerItemOnClick(undefined, {currentNoteIndex}); }
               this.assessState({currentNoteIndex});
           }
         }
@@ -174,7 +173,6 @@ function ABCPlayer({
     }
   };
 
-
   this.audioParams = {
     audioContext: this.audioContext,
     //visualObj,
@@ -182,7 +180,7 @@ function ABCPlayer({
     // millisecondsPerMeasure: 1000,
     // debugCallback: function(message) { debug(message) },
     options: {
-      soundFontUrl: this.playerOptions.getSoundFontUrl(this.options), 
+      soundFontUrl: this.playerOptions.getSoundFontUrl(this.options),
       program: this.playerOptions.currentInstrumentIndex,
       // soundFontUrl: "https://paulrosen.github.io/midi-js-soundfonts/FluidR3_GM/" ,
       // sequenceCallback: function(noteMapTracks, callbackContext) { return noteMapTracks; },
@@ -194,31 +192,30 @@ function ABCPlayer({
       chordsOff: true,
       voicesOff: true
     }
-  }
-
+  };
 }
 
 export default ABCPlayer;
 
 ABCPlayer.prototype.disableScrolling = function disableScrolling() {
-  dQ('body').style["overflow"] = "hidden";
-  dQ('html').style["overflow"] = "hidden";
+  dQ('body').style.overflow = "hidden";
+  dQ('html').style.overflow = "hidden";
   this.isEnabled.scrolling = false;
-}
+};
 
 ABCPlayer.prototype.isScrollingEnabled = function isScrollingEnabled() {
-  return (dQ('body').style["overflow"] == "visible" && this.isEnabled.scrolling == true);
-}
+  return (dQ('body').style.overflow == "visible" && this.isEnabled.scrolling == true);
+};
 
 ABCPlayer.prototype.enableScrolling = function enableScrolling() {
-  dQ('body').style["overflow"] = "visible";
-  dQ('html').style["overflow"] = "visible";
+  dQ('body').style.overflow = "visible";
+  dQ('html').style.overflow = "visible";
   this.isEnabled.scrolling = true;
-}
+};
 
 ABCPlayer.prototype.enablePageView = function enablePageView({withReset = false} = {}) {
   this.isEnabled.pageView = true;
-  domAddClass({el: dQ("main"), className: "pageView"})
+  domAddClass({el: dQ("main"), className: "pageView"});
   this.enableScrolling();
   this.domBinding.enablePageView.hide();
   this.domBinding.disablePageView.show("inline-flex");
@@ -226,21 +223,21 @@ ABCPlayer.prototype.enablePageView = function enablePageView({withReset = false}
   if (withReset) {
     setTimeout(() => {
       setTimeout(() => {
-        dQ("main").style["display"] = "block";
+        dQ("main").style.display = "block";
       }, 25);
-      dQ("main").style["display"] = "none";
+      dQ("main").style.display = "none";
     }, 1000);
   }
-}
+};
 
 ABCPlayer.prototype.disablePageView = function disablePageView() {
-  domRemClass({el: dQ("main"), className: "pageView"})
+  domRemClass({el: dQ("main"), className: "pageView"});
   this.isEnabled.pageView = false;
   this.disableScrolling();
   this.domBinding.enablePageView.show("inline-flex");
   this.domBinding.scrollingNotesWrapper.show("inline-block");
   this.domBinding.disablePageView.hide();
-}
+};
 
 ABCPlayer.prototype.disableRepeatingSegments = function disableRepeatingSegments() {
   this.isEnabled.disableRepeatingSegments = true;
@@ -253,7 +250,7 @@ ABCPlayer.prototype.disableRepeatingSegments = function disableRepeatingSegments
       window.location.reload();
     }
   });
-}
+};
 
 ABCPlayer.prototype.enableRepeatingSegments = function enableRepeatingSegments() {
   this.isEnabled.disableRepeatingSegments = false;
@@ -267,7 +264,7 @@ ABCPlayer.prototype.enableRepeatingSegments = function enableRepeatingSegments()
       window.location.reload();
     }
   });
-}
+};
 
 ABCPlayer.prototype.enableFullscreen = function enableFullscreen() {
   document.body.requestFullscreen().then(() => {
@@ -275,14 +272,14 @@ ABCPlayer.prototype.enableFullscreen = function enableFullscreen() {
     this.domBinding.enableFullscreen.hide();
     this.domBinding.disableFullscreen.show("inline-flex");
   }).catch(debugErr);
-}
+};
 
 ABCPlayer.prototype.disableFullscreen = function enableFullscreen() {
   this.isEnabled.fullscreen = false;
   this.domBinding.enableFullscreen.show("inline-flex");
   this.domBinding.disableFullscreen.hide();
   document.exitFullscreen();
-}
+};
 
 ABCPlayer.prototype.enableDurationalMargins = function enableDurationalMargins() {
   this.isEnabled.disableDurationalMargins = false;
@@ -297,23 +294,23 @@ ABCPlayer.prototype.enableDurationalMargins = function enableDurationalMargins()
       const pixels = _.round(duration * 130);
       totalMarginPixels += pixels;
       s.style["margin-right"] = `${pixels}px`;
-      s.outerHTML = `<div class="pnWrapper">${s.outerHTML}</div>`
+      s.outerHTML = `<div class="pnWrapper">${s.outerHTML}</div>`;
     }
     //applying the listener directly after setting the outHTML has no effect hence this conditional block
-    else if(s.className.includes("lastItem ")) {
-      s.outerHTML = `<div class="pnWrapper">${s.outerHTML}</div>`
+    else if (s.className.includes("lastItem ")) {
+      s.outerHTML = `<div class="pnWrapper">${s.outerHTML}</div>`;
       setTimeout(() => {
         let scrollerCurrentWidth = parseInt(this.domBinding?.scrollingNotesWrapper.style.width, 10);
-        scrollerCurrentWidth = parseInt(scrollerCurrentWidth + totalMarginPixels);
+        scrollerCurrentWidth = parseInt(scrollerCurrentWidth + totalMarginPixels, 10);
         this.domBinding.scrollingNotesWrapper.style.width = `${scrollerCurrentWidth}px`;
         const wrappers = dQAll("div.pnWrapper");
         wrappers.forEach(w => {
           w.addEventListener("click", this.noteScrollerItemOnClick.bind(this));
-        })
+        });
       });
     }
   });
-}
+};
 
 ABCPlayer.prototype.disableDurationalMargins = function disableDurationalMargins() {
   this.isEnabled.disableDurationalMargins = true;
@@ -328,26 +325,26 @@ ABCPlayer.prototype.disableDurationalMargins = function disableDurationalMargins
       w.outerHTML = s.outerHTML;
     }
     //applying the listener directly after setting the outHTML has no effect hence this conditional block
-    else if(s.className.includes("lastItem ")) {
+    else if (s.className.includes("lastItem ")) {
       setTimeout(() => {
         const sections = dQAll(".scrollingNotesWrapper section");
         sections.forEach(s => {
           s.addEventListener("click", this.noteScrollerItemOnClick.bind(this));
-        })
+        });
       });
     }
   });
-}
+};
 
 ABCPlayer.prototype.createSong = function createSong() {
-  dQ("textarea.createSongTextarea").value = this.playerOptions.abcSongEditorDefaultText; 
+  dQ("textarea.createSongTextarea").value = this.playerOptions.abcSongEditorDefaultText;
   this.ldCover.get().then((res) => {
     if (res === "add") {
       const newSong = dQ("textarea.createSongTextarea").value;
       this.songs.addSong({song: newSong, changeSong: true});
     }
   }).catch(debugErr);
-}
+};
 
 ABCPlayer.prototype.editSong = function editSong() {
   let _song;
@@ -360,26 +357,26 @@ ABCPlayer.prototype.editSong = function editSong() {
   else {
     _song = this.currentSong.abc;
   }
-  dQ("textarea.createSongTextarea").value = _song; 
+  dQ("textarea.createSongTextarea").value = _song;
   this.ldCover.get().then((res) => {
     if (res === "add") {
       const editedSong = dQ("textarea.createSongTextarea").value;
       this.songs.editSong({song: editedSong, songIndex, changeSong: true});
     }
   }).catch(debugErr);
-}
+};
 
 ABCPlayer.prototype.ldcvTransposeUp = function() {
   dQ("textarea.createSongTextarea").value = this.abcTransposer.transposeUp({toProcess: dQ("textarea.createSongTextarea").value});
-}
+};
 
 ABCPlayer.prototype.ldcvTransposeDown = function() {
   dQ("textarea.createSongTextarea").value = this.abcTransposer.transposeDown({toProcess: dQ("textarea.createSongTextarea").value});
-}
+};
 
 ABCPlayer.prototype.setSongSelector = function(songSelector) {
   this.songSelector = songSelector;
-}
+};
 
 ABCPlayer.prototype.onNoteChange = function onNoteChange({event, midiPitch: {
   cmd,
@@ -414,25 +411,26 @@ ABCPlayer.prototype.onNoteChange = function onNoteChange({event, midiPitch: {
     }
     const scrollingNoteDivs = dQAll(".scrollingNotesWrapper section") || [];
     const currEl = scrollingNoteDivs[index];
-    let i, snd;
+    let i,
+snd;
     if (currEl && !currEl.className.includes("currentNote")) {
       currEl.className = currEl.className.concat(" currentNote");
     }
     Array.from(scrollingNoteDivs).map((snd, i) => {
       if (i !== index && snd.className && snd.className.includes("currentNote")) {
-        snd.className = snd.className.replace("currentNote","");
+        snd.className = snd.className.replace("currentNote", "");
       }
     });
   }
   return this.setNoteDiagram({pitchIndex: pitch, duration});
-}
+};
 
 ABCPlayer.prototype.onChangeSong = function() {
   if (this.isEnabled.pageView) {
-    setTimeout(() => {//to wait for the song to load
+    setTimeout(() => { //to wait for the song to load
       this.enablePageView({withReset: true});
     });
-    setTimeout(() => {//to wait for the song to load
+    setTimeout(() => { //to wait for the song to load
       this.enablePageView({withReset: false});
     }, 2000);
     this.domBinding.scrollingNotesWrapper.show("inline");
@@ -447,14 +445,14 @@ ABCPlayer.prototype.onChangeSong = function() {
     this.domBinding.YtLiteLoader.innerHTML = `<lite-youtube videoid="${videoId}" playlabel="${this.currentSong.name}"></lite-youtube>`;
   }
   else {
-    this.domBinding.YtLiteLoader.innerHTML = ``; 
+    this.domBinding.YtLiteLoader.innerHTML = ``;
   }
   window.scrollTo({
     top: 0,
     left: 0,
     behavior: 'smooth'
   });
-}
+};
 
 ABCPlayer.prototype.reloadSongSelector = function({playerInstance: player}) {
   const elem = dQ(".js-Dropdown");
@@ -486,7 +484,7 @@ ABCPlayer.prototype.reloadSongSelector = function({playerInstance: player}) {
       });
     }
   });
-}
+};
 
 ABCPlayer.prototype.load = function() {
   return new Promise((resolve) => {
@@ -498,20 +496,19 @@ ABCPlayer.prototype.load = function() {
     this.domBinding = new Proxy(_domBinding, {
       get(target, prop) {
         if (prop in target) {
-          return target[prop]
+          return target[prop];
         }
-        else {
+
           debug("RETRY", prop);
           const el = bindEl({className: prop});
           if (el) target[prop] = el;
           return el;
-        }
       }
     });
     this.domButtonSelectors.map((elName) => {
       try {
         clickBinder({
-          el: this.domBinding[elName], 
+          el: this.domBinding[elName],
           eventCb: (e) => {
             if (this.haltSetTuneEnabled && this.tuneSetCalled > 0) {
               this.setTuneCheckerFilo = [];
@@ -521,8 +518,8 @@ ABCPlayer.prototype.load = function() {
             return this[elName].bind(this)(e);
           }
         });
-      } 
-      catch(err) {
+      }
+      catch (err) {
         debugErr(`Error attetmping to bind ${elName} to dom selectors`, err);
       }
     });
@@ -536,21 +533,21 @@ ABCPlayer.prototype.load = function() {
       this.clientParams[clientParamName] = paramValue;
     });
 
-    debug({clientParams: this.clientParams})
-      
+    debug({clientParams: this.clientParams});
+
     if (this.abcjs.synth.supportsAudio()) {
       this.synthControl = new this.abcjs.synth.SynthController();
       const cursorControl = new CursorControl({
         playerInstance: this,
         onBeatChange: ({beatNumber, totalBeats, totalTime}) => {
-          this.domBinding["currentBeat"].innerText = `Beat: ${beatNumber}/${totalBeats}`;
+          this.domBinding.currentBeat.innerText = `Beat: ${beatNumber}/${totalBeats}`;
         }
       });
       this.synthControl.load("#audio", cursorControl, this.playerOptions.visualOptions);
     } else {
       this.domBinding.audio.innerHTML = "<div class='audio-error'>Audio is not supported in this browser.</div>";
     }
-    
+
     this.instrument = new this.ioc.Instrument(this.instrumentOptions);
     this.noteScroller = new this.ioc.HPS(this.hpsOptions.wrapperName, this.hpsOptions);
     this.songs.load({playerInstance: this});
@@ -565,7 +562,7 @@ ABCPlayer.prototype.load = function() {
           if (error?.reason?.message?.includes("Failed to set the 'buffer' property on 'AudioBufferSourceNode'")) {
             return debugErr(`Skipping reload when error matching 'AudioBufferSourceNode'`);
           }
-          else {
+
             if (!this.options?.errorReloadDisabled) {
               this.updateState({
                 errorReloadCount: this.errorReloadCount + 1,
@@ -574,7 +571,6 @@ ABCPlayer.prototype.load = function() {
                 }
               });
             }
-          }
         }, 2000);
       }
       else if (this.errorReloadCount >= this.options?.errorReloadLimit) {
@@ -583,7 +579,7 @@ ABCPlayer.prototype.load = function() {
         }, this.errorReloadResetDuration);
       }
     };
-    
+
     const urlProcessing = this.evaluateClientParams();
 
     const shouldEnablePageView = this.isEnabled.pageView;
@@ -596,9 +592,9 @@ ABCPlayer.prototype.load = function() {
         this.enableFullscreen();
       });
     }
-    
+
     const onSuccesses = [];
-    
+
     if (!shouldEnablePageView && this.options.isMobileBuild) {
       //this.playerOptions.showSheetMusic = false;
       //this.playerOptions.showNoteDiagram = false;
@@ -613,12 +609,12 @@ ABCPlayer.prototype.load = function() {
         fn: (el) => el.style.transform = "scale(0.8)",
       });
     }
-    else if(shouldEnablePageView) {
+    else if (shouldEnablePageView) {
       //this.playerOptions.showSheetMusic = false;
       //this.playerOptions.showNoteDiagram = false;
     }
 
-    if(!this.playerOptions.showSheetMusic) {
+    if (!this.playerOptions.showSheetMusic) {
       this.domBinding.playernotes.hide();
     }
 
@@ -638,15 +634,15 @@ ABCPlayer.prototype.load = function() {
       };
       window.addEventListener("error", function (e) {
         _handleErr(e);
-      })
+      });
       window.addEventListener('unhandledrejection', function (e) {
         _handleErr(e);
-      })
+      });
       this.stateMgr.idleWatcher({
         playerInstance: this,
         inactiveTimeout: this.playerOptions.stateAssessmentInactivityTimeout,
         onInaction: () => {
-          debug("My inaction function"); 
+          debug("My inaction function");
         },
         onReactivate: () => {
           debug("my reactivate function");
@@ -666,7 +662,7 @@ ABCPlayer.prototype.load = function() {
       if (!keyCodes) return;
       //if the song editor is on we won't listen to shortcuts
       if (this.ldCover.isOn()) return;
-      if (keyCode === keyCodes.esc) { 
+      if (keyCode === keyCodes.esc) {
         this.reloadWindow({cti: this.currentTuneIndex});
       }
       else if (keyCode === keyCodes.prev) {
@@ -685,18 +681,18 @@ ABCPlayer.prototype.load = function() {
         this.enableFullscreen();
       }
     };
-    
+
     if (this.haltSetTuneEnabled) {
       this.setTuneCheckerFilo = [];
       const resetHaltTuneInterval = 1000;
       const resetHaltTuneChecks = () => {
         this.shouldHaltSetTune = true;
         setTimeout(() => {
-          debug("CHECKING SETTUNE","CALLING HALT", this.tuneSetCalled);
+          debug("CHECKING SETTUNE", "CALLING HALT", this.tuneSetCalled);
           this.tuneSetCalled = 0;
           this.shouldHaltSetTune = false;
         }, resetHaltTuneInterval);
-      }
+      };
       setInterval(() => {
         debug("CHECKING SETTUNE", this.tuneSetCalled);
         if (this.tuneSetCalled > 10) {
@@ -705,7 +701,7 @@ ABCPlayer.prototype.load = function() {
         else if (this.tuneSetCalled > 0) {
           this.setTuneCheckerFilo.push(this.tuneSetCalled);
           if (this.setTuneCheckerFilo.length == 3) {
-            if(_.uniq(this.setTuneCheckerFilo).length == 1) {
+            if (_.uniq(this.setTuneCheckerFilo).length == 1) {
               debug("FILO REACHED", this.setTuneCheckerFilo);
               this.setTuneCheckerFilo = [];
               resetHaltTuneChecks();
@@ -723,20 +719,18 @@ ABCPlayer.prototype.load = function() {
 
     resolve({player: this});
   });
-}
+};
 
 ABCPlayer.prototype.reloadWindow = function(appendingObject) {
   fadeEffect({fadeIn: true});
   if (appendingObject) {
-    const appendingLocation = Object.keys(appendingObject).map((key) => {
-      return key + '=' + appendingObject[key];
-    }).join('&');
+    const appendingLocation = Object.keys(appendingObject).map((key) => key + '=' + appendingObject[key]).join('&');
     try {
       this.storage.set(appendingObject);
-      let url = window.location.origin;    
+      let url = window.location.origin;
       url += `?${appendingLocation}`;
-      window.location.href= url;
-    } catch(err) {
+      window.location.href = url;
+    } catch (err) {
       console.error(err);
     }
   }
@@ -745,24 +739,24 @@ ABCPlayer.prototype.reloadWindow = function(appendingObject) {
       this.updateState({onFinish: () => (window.location.reload())});
     }, 100);
   }
-}
+};
 
 ABCPlayer.prototype.instrumentReload = function(options = {}) {
-  this.instrumentOptions = _.merge(this.instrumentOptions,options);
+  this.instrumentOptions = _.merge(this.instrumentOptions, options);
   this.instrument = new this.ioc.Instrument(this.instrumentOptions);
   if (options.skipUpdate) return;
   this._updateTuning();
   this.updateState();
-}
+};
 
 //this is called before URL parsing and once after
 ABCPlayer.prototype.setCurrentSongFromClientParam = function() {
   this.enablePageViewFromClientParam();
   this.disableRepeatingSegmentsFromClientParam();
   this.disableDurationalMarginsFromClientParam();
-  const clientParam = parseInt(this.clientParams["cti"]);
-  if (this.clientParams["fn"]) {
-    const filename = this.clientParams["fn"];
+  const clientParam = parseInt(this.clientParams.cti, 10);
+  if (this.clientParams.fn) {
+    const filename = this.clientParams.fn;
     fetch(`https://s3.amazonaws.com/compatibility.folktabs.com/abc/folkwiki/${filename}.abc`)
       .then(data => data.text())
       .then(data => {
@@ -787,55 +781,54 @@ ABCPlayer.prototype.setCurrentSongFromClientParam = function() {
       if (song) this.currentSong = song;
     }
   }
-}
+};
 
 ABCPlayer.prototype.disableRepeatingSegmentsFromClientParam = function() {
-  const clientParam = parseInt(this.clientParams["drs"]);
+  const clientParam = parseInt(this.clientParams.drs, 10);
   if (clientParam === 1) {
     this.isEnabled.disableRepeatingSegments = true;
     this.domBinding.disableRepeatingSegments.hide();
     this.domBinding.enableRepeatingSegments.show("inline-flex");
   }
-}
+};
 
 ABCPlayer.prototype.disableDurationalMarginsFromClientParam = function() {
-  const clientParam = parseInt(this.clientParams["drs"]);
+  const clientParam = parseInt(this.clientParams.drs, 10);
   if (clientParam === 1) {
     this.isEnabled.disableDurationalMargins = true;
     this.domBinding.disableDurationalMargins.hide();
     this.domBinding.enableDurationalMargins.show("inline-flex");
   }
-}
+};
 
 ABCPlayer.prototype.enablePageViewFromClientParam = function() {
-  const clientParam = parseInt(this.clientParams["pve"]);
+  const clientParam = parseInt(this.clientParams.pve, 10);
   if (clientParam === 1) {
     this.isEnabled.pageView = true;
   }
-}
+};
 
 ABCPlayer.prototype.evaluateClientParams = function() {
-
   let clientParam = false;
 
   const toSet = {};//stores a set of properties to perform logic on
 
-  clientParam = parseInt(this.clientParams["cti"]);
+  clientParam = parseInt(this.clientParams.cti, 10);
   if (isNumber(clientParam)) {
-    toSet["currentTuneIndex"] = clientParam;
+    toSet.currentTuneIndex = clientParam;
   }
 
-  clientParam = parseInt(this.clientParams["erc"]);
+  clientParam = parseInt(this.clientParams.erc, 10);
   if (isPositiveNumber(clientParam)) {
-    toSet["errorReloadCount"] = clientParam;
+    toSet.errorReloadCount = clientParam;
   }
 
-  clientParam = parseInt(this.clientParams["imb"]);
+  clientParam = parseInt(this.clientParams.imb, 10);
   if (clientParam === 1) {
     this.options.isMobileBuild = true;
   }
 
-  clientParam = parseInt(this.clientParams["cci"]);
+  clientParam = parseInt(this.clientParams.cci, 10);
   if (isNumber(clientParam)) {
     const currentTuningIndex = this.getCurrentTuningIndex();
     const urlTuningIndex = clientParam;
@@ -848,7 +841,7 @@ ABCPlayer.prototype.evaluateClientParams = function() {
     }
   }
 
-  clientParam = parseInt(this.clientParams["ctp"]);
+  clientParam = parseInt(this.clientParams.ctp, 10);
   if (isNumber(clientParam)) {
     const currentTransposition = this.currentSong?.transposition || this.transposition;
     const urlTransposition = clientParam;
@@ -859,7 +852,7 @@ ABCPlayer.prototype.evaluateClientParams = function() {
     }
   }
 
-  clientParam = parseInt(this.clientParams["ct"]);
+  clientParam = parseInt(this.clientParams.ct, 10);
   if (isNumber(clientParam)) {
     const currentTempo = this.currentSong?.tempo || this.tempo;
     const urlTempo = clientParam;
@@ -870,21 +863,20 @@ ABCPlayer.prototype.evaluateClientParams = function() {
     }
   }
 
-  clientParam = parseInt(this.clientParams["cni"]);
+  clientParam = parseInt(this.clientParams.cni, 10);
   if (isNumber(clientParam)) {
     const currentNoteIndex = clientParam;
     if (isNumber(currentNoteIndex)) {
-      toSet["setNoteScrollerItem"] = currentNoteIndex;
+      toSet.setNoteScrollerItem = currentNoteIndex;
     }
   }
 
   return toSet;
-}
+};
 
 ABCPlayer.prototype.processClientParams = function(toSet) {
-  
-  if (toSet["errorReloadCount"]) {
-    this.errorReloadCount = toSet["errorReloadCount"];
+  if (toSet.errorReloadCount) {
+    this.errorReloadCount = toSet.errorReloadCount;
   }
 
   if (toSet["instrument.tuning"]) {
@@ -893,7 +885,7 @@ ABCPlayer.prototype.processClientParams = function(toSet) {
   else {
     this.instrumentReload();
   }
- 
+
   this.setCurrentSongFromClientParam();
 
   const queueCallbacks = [];
@@ -916,12 +908,12 @@ ABCPlayer.prototype.processClientParams = function(toSet) {
     }
   });
 
-  if (toSet["setNoteScrollerItem"]) {
-    const currentNoteIndex = toSet["setNoteScrollerItem"];
+  if (toSet.setNoteScrollerItem) {
+    const currentNoteIndex = toSet.setNoteScrollerItem;
     const clickItem = () => {
       const nsItem = this.getNoteScrollerItem({currentNoteIndex});
       nsItem && simulateClick(nsItem);
-    }
+    };
     //this will be fired when the user clicks play is needed in addtion to the call below
     //this will be fired first to set the note before clicking play
     queueCallbacks.push({
@@ -931,8 +923,7 @@ ABCPlayer.prototype.processClientParams = function(toSet) {
   }
 
   callEvery(queueCallbacks);
-}
-
+};
 
 ABCPlayer.prototype.setNoteDiagram = function({pitchIndex, currentNote}) {
   if (!this.playerOptions.showNoteDiagram) return;
@@ -941,15 +932,14 @@ ABCPlayer.prototype.setNoteDiagram = function({pitchIndex, currentNote}) {
     currentNote = this.abcjs.synth.pitchToNoteName[pitchIndex];
   }
   const tuningKey = this.instrument.getTuningKeyAbbr();
-  if ((pitchIndex < this.currentSong?.compatibility?.pitchReached.min ||
-    (pitchIndex > this.currentSong?.compatibility?.pitchReached.max))) {
+  if ((pitchIndex < this.currentSong?.compatibility?.pitchReached.min
+    || (pitchIndex > this.currentSong?.compatibility?.pitchReached.max))) {
     this.domBinding.noteDiagram.innerHTML = `<div class="playable_tuning-${tuningKey} unplayable-note"><h1>${currentNote}</h1></div>`;
   }
   else {
     this.domBinding.noteDiagram.innerHTML = `<div class="playable_tuning-${tuningKey} playable_pitch-${pitchIndex}"><h1>${currentNote}</h1></div>`;
   }
-}
-
+};
 
 ABCPlayer.prototype.setCurrentSongNoteSequence = function({visualObj, onFinish}) {
   this.currentSong.entireNoteSequence = [];
@@ -957,7 +947,7 @@ ABCPlayer.prototype.setCurrentSongNoteSequence = function({visualObj, onFinish})
   const linesLength = lines.length;
   const totalDuration = _.get(this.midiBuffer, "flattened.totalDuration") * 1000;
   let durationReached = 0;
-  if (lines?.length === 0) return onFinish?.(0)
+  if (lines?.length === 0) return onFinish?.(0);
   lines.map((line, lKey) => {
     const cmd = _.get(line, "midiPitches[0].cmd");
     /*
@@ -979,7 +969,7 @@ ABCPlayer.prototype.setCurrentSongNoteSequence = function({visualObj, onFinish})
     if (["rest", "note"].includes(cmd)) {
       const pitchIndex = line.midiPitches[0].pitch;
       const noteName = this.abcjs.synth.pitchToNoteName[pitchIndex];
-      const duration = line.duration;
+      const {duration} = line;
       const percentage = _.round((durationReached * 1000 / totalDuration), 5);
       const ensIndex = this.currentSong.entireNoteSequence.push({
         noteName,
@@ -987,7 +977,7 @@ ABCPlayer.prototype.setCurrentSongNoteSequence = function({visualObj, onFinish})
         duration,
         durationReached,
         _percentage: percentage,
-        percentage: percentage.toString().replace(".","_"),
+        percentage: percentage.toString().replace(".", "_"),
         measureStart: line.measureStart
       }) - 1;
       this.audioParams.visualObj.noteTimings[lKey].ensIndex = ensIndex;
@@ -995,13 +985,11 @@ ABCPlayer.prototype.setCurrentSongNoteSequence = function({visualObj, onFinish})
       this.currentSong.entireNoteSequence[ensIndex].ensIndex = ensIndex;
       durationReached += duration;
     }
-    else {
-      if (line.type == "end") {
+    else if (line.type == "end") {
         onFinish?.(lKey + 1);
       }
-    }
   });
-}
+};
 
 ABCPlayer.prototype.start = function() {
   if (this.isSettingTune()) return;
@@ -1017,8 +1005,7 @@ ABCPlayer.prototype.start = function() {
       }
     }, 2000);
   }
-  else {
-    if (this.synthControl) {
+  else if (this.synthControl) {
       this.synthControl.play();
       if (this.onStartCbQueue.length) {
         this.synthControl?.pause();
@@ -1028,8 +1015,7 @@ ABCPlayer.prototype.start = function() {
         });
       }
     }
-  }
-}
+};
 
 ABCPlayer.prototype.stop = function(args = {}) {
   this.synthControl?.destroy?.();
@@ -1065,7 +1051,7 @@ ABCPlayer.prototype.stop = function(args = {}) {
     });
     return Promise.resolve(this.setTune({userAction: true, calledFrom: args.changeSong ? "song" : "stop"}));
   }
-}
+};
 
 ABCPlayer.prototype.changeSong = function(args) {
   this.synthControl?.stop?.();
@@ -1076,39 +1062,35 @@ ABCPlayer.prototype.changeSong = function(args) {
   this.songSelector.selectByIndex(this.currentTuneIndex);
   this.onChangeSong();
   //in case we do no refresh, unset these functions set by clientparam eveluation
-}
-
+};
 
 ABCPlayer.prototype.songPrev = function() {
   if (this.isSettingTune()) return;
-  if (this.currentTuneIndex > 0)
-    this.currentTuneIndex = this.currentTuneIndex - 1;
-  else
-    this.currentTuneIndex = this.songs.getCount() - 1;
+  if (this.currentTuneIndex > 0) this.currentTuneIndex -= 1;
+  else this.currentTuneIndex = this.songs.getCount() - 1;
   this.changeSong({currentTuneIndex: this.currentTuneIndex});
-}
+};
 
 ABCPlayer.prototype.songNext = function() {
   if (this.isSettingTune()) return;
-  this.currentTuneIndex = this.currentTuneIndex + 1;
+  this.currentTuneIndex += 1;
   if (this.currentTuneIndex >= this.songs.getCount()) this.currentTuneIndex = 0;
   this.changeSong({currentTuneIndex: this.currentTuneIndex});
-}
-
+};
 
 ABCPlayer.prototype.transposeUp = function() {
   if (this.isSettingTune()) return;
   if (this.transposition < this.playerOptions.transpositionLimits.max) {
     this.setTransposition(this.transposition + 1, {from: this.transposition});
   }
-}
+};
 
 ABCPlayer.prototype.transposeDown = function() {
   if (this.isSettingTune()) return;
   if (this.transposition > this.playerOptions.transpositionLimits.min) {
     this.setTransposition(this.transposition - 1, {from: this.transposition});
   }
-}
+};
 
 ABCPlayer.prototype.tempoUp = function(by = 1) {
   if (this.isSettingTune()) return;
@@ -1117,7 +1099,7 @@ ABCPlayer.prototype.tempoUp = function(by = 1) {
     this.tempo += by;
     this.setTempo(undefined, {from});
   }
-}
+};
 
 ABCPlayer.prototype.tempoDown = function(by = 1) {
   if (this.isSettingTune()) return;
@@ -1126,7 +1108,7 @@ ABCPlayer.prototype.tempoDown = function(by = 1) {
     this.tempo -= by;
     this.setTempo(undefined, {from});
   }
-}
+};
 
 ABCPlayer.prototype.tuningDown = function() {
   if (this.isSettingTune()) return;
@@ -1140,7 +1122,7 @@ ABCPlayer.prototype.tuningDown = function() {
     nextIndex = currentIndex + 1;
   }
   this._updateTuning(nextIndex, {from: currentIndex});
-}
+};
 
 ABCPlayer.prototype.tuningUp = function() {
   if (this.isSettingTune()) return;
@@ -1150,17 +1132,17 @@ ABCPlayer.prototype.tuningUp = function() {
   if (currentIndex <= 0) {
     nextIndex = possibleTunings.length - 1;
   }
-  else if (currentIndex)  {
+  else if (currentIndex) {
     nextIndex = currentIndex - 1;
   }
   this._updateTuning(nextIndex, {from: currentIndex});
-}
+};
 
 ABCPlayer.prototype.getCurrentTuningIndex = function() {
   if (!this.instrument) return 0;
   const { tuningKey, possibleTunings } = this.instrument;
   return _.indexOf(possibleTunings, tuningKey);
-}
+};
 
 ABCPlayer.prototype._updateTuning = function updateTuning(tuningKeyIndex = 0, {from} = {}) {
   const { possibleTunings } = this.instrument;
@@ -1186,34 +1168,34 @@ ABCPlayer.prototype._updateTuning = function updateTuning(tuningKeyIndex = 0, {f
       else if (!this.onUnsetClientParamTuning && isNumber(from) && tuningKeyIndex !== from) {
         this.onUnsetClientParamTuning = () => {
           this._updateTuning(from);
-        }
+        };
         this.domBinding.unsetUrlTuning.show();
       }
     },
     calledFrom: "tuning",
   });
-}
+};
 
 ABCPlayer.prototype.unsetUrlTempo = function() {
   this.onUnsetClientParamTempo?.();
   this.domBinding.unsetUrlTempo.hide();
   this.updateState();
   delete this.onUnsetClientParamTempo;
-}
+};
 
 ABCPlayer.prototype.unsetUrlTransposition = function() {
   this.onUnsetClientParamTransposition?.();
   this.domBinding.unsetUrlTransposition.hide();
   this.updateState();
   delete this.onUnsetClientParamTransposition;
-}
+};
 
 ABCPlayer.prototype.unsetUrlTuning = function() {
   this.onUnsetClientParamTuning?.();
   this.domBinding.unsetUrlTuning.hide();
   this.updateState();
   delete this.onUnsetClientParamTuning;
-}
+};
 
 ABCPlayer.prototype.updateControlStats = function updateControlStats() {
   this.domBinding.currentTransposition.innerText = this.transposition;
@@ -1227,14 +1209,13 @@ ABCPlayer.prototype.updateControlStats = function updateControlStats() {
       this.domBinding.currentKeySig.innerText = `${root}${mode}`;
     }
   }
-}
+};
 
 ABCPlayer.prototype.setTransposition = function(semitones, {shouldSetTune = true, from} = {}) {
   this.transposition = semitones;
   this.currentSong.setTransposition(semitones, ({isSet}) => {
     if (!isSet) {
-      debugErr(`Could not set transposition by ${semitones}`)
-      return;
+      debugErr(`Could not set transposition by ${semitones}`);
     }
     else {
       this.updateState();
@@ -1254,15 +1235,15 @@ ABCPlayer.prototype.setTransposition = function(semitones, {shouldSetTune = true
           else if (!this.onUnsetClientParamTransposition && isNumber(from) && semitones !== from) {
             this.onUnsetClientParamTransposition = () => {
               this.setTransposition(from);
-            }
+            };
             this.domBinding.unsetUrlTransposition.show();
           }
         },
         calledFrom: "transposition"
       });
     }
-  }); 
-}
+  });
+};
 
 ABCPlayer.prototype.setTempo = function(tempo, {shouldSetTune = true, from} = {}) {
   if (!tempo) {
@@ -1292,31 +1273,31 @@ ABCPlayer.prototype.setTempo = function(tempo, {shouldSetTune = true, from} = {}
       else if (!this.onUnsetClientParamTempo && isNumber(from) && tempo !== from) {
         this.onUnsetClientParamTempo = () => {
           this.setTempo(from);
-        }
+        };
         this.domBinding.unsetUrlTempo.show();
       }
     },
     calledFrom: "tempo"
   });
-}
-
+};
 
 ABCPlayer.prototype.assessState = function(args = {}) {
-  let i, j;
+  let i,
+j;
   for (i in args) {
     this[i] = args[i];
   }
   this.stateMgr.onAssessState({playerInstance: this});
-}
+};
 
 ABCPlayer.prototype.updateState = function(args) {
   return this.stateMgr.onAssessState({playerInstance: this, ...args});
-}
+};
 
 const fadeEffect = ({fadeIn} = {}) => {
   const feInterval = setInterval(() => {
     const preloader = dQ('.preloader');
-    preloader.style["display"] = "flex";
+    preloader.style.display = "flex";
     // if we don't set opacity 1 in CSS, then
     // it will be equaled to "" -- that's why
     // we check it, and if so, set opacity to 1
@@ -1326,10 +1307,10 @@ const fadeEffect = ({fadeIn} = {}) => {
     }
     if (preloader.style.opacity > 0 && !fadeIn) {
       preloader.style.opacity -= 0.1;
-    } 
+    }
     else {
       clearInterval(feInterval);
-      preloader.style["display"] = "none";
+      preloader.style.display = "none";
     }
   }, 100);
 };
@@ -1340,20 +1321,19 @@ ABCPlayer.prototype.settingTuneStart = function settingTuneStart(tuneIndex) {
   debug("SETTUNE START", this.tuneSetCalled);
   this.isSettingTuneByIndex = tuneIndex;
   fadeEffect({fadeIn: true});
-}
+};
 
 ABCPlayer.prototype.settingTuneFinish = function settingTuneFinish() {
   this.tuneSetFinish++;
-  debug("SETTUNE FINISH", this.tuneSetCalled); 
+  debug("SETTUNE FINISH", this.tuneSetCalled);
   this.isSettingTuneByIndex = undefined;
   if (!this.isEnabled.disableDurationalMargins) this.enableDurationalMargins();
   fadeEffect();
-}
-
+};
 
 ABCPlayer.prototype.isSettingTune = function isSettingTune() {
   return this.currentTuneIndex && this.isSettingTuneByIndex === this.currentTuneIndex;
-}
+};
 
 ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOptions, currentSong, isSameSong, calledFrom = null}) {
   return new Promise((resolve, reject) => {
@@ -1368,7 +1348,7 @@ ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOption
     else {
       this.currentSong = currentSong;
     }
-   
+
     const { tempo, transposition, tuning } = this.currentSong;
 
     function prepareOnSuccess(setEm) {
@@ -1378,14 +1358,13 @@ ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOption
           setEm
         ];
       }
-      else if (onSuccess && _.isArray(onSuccess)) { 
+      else if (onSuccess && _.isArray(onSuccess)) {
         onSuccess.push(setEm);
       }
       else if (!onSuccess) {
         onSuccess = [setEm];
       }
     }
-
 
     if (!isSameSong) {
       this.noteScroller?.setScrollerXPos({xpos: 0});
@@ -1399,12 +1378,12 @@ ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOption
       //transposes a half step lower than expected if called to early
       if (isNumber(transposition) //can contain zero
           && transposition !== this.transposition //song trans. doesnt match player trans.
-          && !this.onUnsetClientParamTransposition) {//the trans. was not set by clientparams
+          && !this.onUnsetClientParamTransposition) { //the trans. was not set by clientparams
         prepareOnSuccess(() => {
           //altough were already here well need to set the tune again...
           setTimeout(() => {
           this.setTransposition(transposition, {shouldSetTune: true});
-          }, 1200);//dont call it too early, will result in transposition possibly a half step lower 
+          }, 1200);//dont call it too early, will result in transposition possibly a half step lower
           //needed to set tranposition to zero if it is zero
         });
       }
@@ -1416,13 +1395,13 @@ ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOption
       }
       //_.set(this.domBinding, "currentSong.innerText", this.currentSong.name);
     }
-    
-    const { abc } = this.currentSong;
-    
-    var midi, midiButton;
-    try {
 
-      if (shouldReuseInstances(calledFrom) && this.audioParams.visualObj) { 
+    const { abc } = this.currentSong;
+
+    var midi,
+midiButton;
+    try {
+      if (shouldReuseInstances(calledFrom) && this.audioParams.visualObj) {
         debug(`reusing visual obj`);
       }
       else {
@@ -1434,7 +1413,7 @@ ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOption
         this.audioParams.visualObj = rendered?.[0];
         debug(`recreating visual obj on selector ${selector}`, this.audioParams.visualObj, calledFrom);
       }
-    } catch(err) {
+    } catch (err) {
       debugErr(err);
       this.settingTuneFinish();
       reject(err);
@@ -1451,20 +1430,20 @@ ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOption
         debug("Audio successfully loaded.", this.synthControl);
         callEvery(onSuccess, {callbackArgs: this});
       });
-    }
+    };
     //only reuse if the tuning chnaged
-    if (shouldReuseInstances(calledFrom) && this.midiBuffer) { 
+    if (shouldReuseInstances(calledFrom) && this.midiBuffer) {
       debug(`resuing midiBuffer instance`);
-      this._setTune({...tuneArgs, resolve, reject}); 
-    } 
+      this._setTune({...tuneArgs, resolve, reject});
+    }
     else {
       this.createMidiBuffer().then((response) => {
         debug(`creating new midiBuffer instance`, this.midiBuffer);
-        this._setTune({...tuneArgs, resolve, reject}); 
+        this._setTune({...tuneArgs, resolve, reject});
       }).catch(reject);
     }
   });
-}
+};
 
 ABCPlayer.prototype._setTune = function _setTune({calledFrom, userAction, onSuccess, onError, resolve, reject} = {}) {
   this.settingTuneStart(this.currentTuneIndex);
@@ -1475,7 +1454,8 @@ ABCPlayer.prototype._setTune = function _setTune({calledFrom, userAction, onSucc
   this.synthControl?.setTune?.(this.audioParams.visualObj, userAction, this.audioParams.options).then((response) => {
     debug("setTune 1:", response);
     //if its called by anything other than  tempo
-    this.setCurrentSongNoteSequence({visualObj: this.audioParams.visualObj, onFinish: (result) => {
+    this.setCurrentSongNoteSequence({visualObj: this.audioParams.visualObj,
+onFinish: (result) => {
       debug(`Set current note sequence ${result}`);
       const compatiblePitches = this.instrument?.getCompatiblePitches({abcSong: this.currentSong});
       const pitches = this.currentSong.getDistinctPitches();
@@ -1499,15 +1479,15 @@ ABCPlayer.prototype._setTune = function _setTune({calledFrom, userAction, onSucc
   .catch((error) => {
     this.settingTuneFinish();
     reject(error);
-    onError && onError(error); 
+    onError && onError(error);
     console.warn("Audio problem:", error);
   });
-}
+};
 
 ABCPlayer.prototype.setNoteScroller = function setNoteScoller({calledFrom}) {
   return new Promise((resolve, reject) => {
     if (!["tempo"].includes(calledFrom)) {
-      //set the current scrolling tuning css and html element if eniteNoteSequence 
+      //set the current scrolling tuning css and html element if eniteNoteSequence
       if (_.get(this.domBinding, "scrollingNotesWrapper") && _.get(this.currentSong, "entireNoteSequence")) {
         const cK = this.instrument.getTuningKeyAbbr();
         updateClasses(this.domBinding, "scrollingNotesWrapper", [`scrolling_notes-playable_tuning-${cK}`]);
@@ -1532,7 +1512,7 @@ ABCPlayer.prototype.setNoteScroller = function setNoteScoller({calledFrom}) {
       resolve();
     }
   });
-}
+};
 
 function shouldReuseInstances(calledFrom, from = ["tuning"]) {
   return from.includes(calledFrom);
@@ -1542,24 +1522,24 @@ ABCPlayer.prototype.createMidiBuffer = function createMidiBuffer() {
   this.audioParams.visualObj.formatting.bagpipes = true;
   this.midiBuffer = new this.abcjs.synth.CreateSynth();
   return this.midiBuffer.init(this.audioParams);
-}
+};
 
 //This is called whenever a note is added to the scroller
 function scrollingNoteItemIterator({section, item}) {
-  const { 
-    duration, 
-    noteName, 
-    pitchIndex, 
-    ensIndex, 
-    noteTimingIndex, 
-    percentage, 
-    measureStart 
+  const {
+    duration,
+    noteName,
+    pitchIndex,
+    ensIndex,
+    noteTimingIndex,
+    percentage,
+    measureStart
   } = item;
   if (!pitchIndex) return;
   const dur = _.ceil(duration * 100);
   const durr = _.ceil(duration, 4);
-  if (((pitchIndex < _.get(this.currentSong, "compatibility.pitchReached.min") && pitchIndex < this.instrument.getLowestPlayablePitch()) || 
-  (pitchIndex > _.get(this.currentSong, "compatibility.pitchReached.max") && pitchIndex > this.instrument.getHighestPlayablePitch()))) {
+  if (((pitchIndex < _.get(this.currentSong, "compatibility.pitchReached.min") && pitchIndex < this.instrument.getLowestPlayablePitch())
+  || (pitchIndex > _.get(this.currentSong, "compatibility.pitchReached.max") && pitchIndex > this.instrument.getHighestPlayablePitch()))) {
     section.classList.add(`unplayable_note`);
     section.classList.add(`exceeds_pitch_range`);
     section.classList.add(`exceeded-pitch-${pitchIndex}`);
@@ -1574,7 +1554,7 @@ function scrollingNoteItemIterator({section, item}) {
   else {
     section.classList.add(`playable_pitch-${pitchIndex}`);
     section.classList.add(`playable_duration-${dur}`);
-    if (this.playerOptions.showPlayableNoteNamesInScroller) { 
+    if (this.playerOptions.showPlayableNoteNamesInScroller) {
       section.innerHTML = `<h4>${noteName}</h4><div></div>`;
     }
     else {
@@ -1591,7 +1571,7 @@ function scrollingNoteItemIterator({section, item}) {
 
 ABCPlayer.prototype.getNoteScrollerItem = function getNoteScrollerItem({currentNoteIndex} = {}) {
   return dQ(`[data-ensindex="${currentNoteIndex}"]`);
-}
+};
 
 ABCPlayer.prototype.noteScrollerItemOnClick = function noteScrollerItemOnClick(e, {currentNoteIndex} = {}) {
   if (!e && isNumber(currentNoteIndex)) {
@@ -1609,39 +1589,40 @@ ABCPlayer.prototype.noteScrollerItemOnClick = function noteScrollerItemOnClick(e
   if (noteTimingIndex && percentage) {
     const noteEvent = _.get(this.audioParams, `visualObj.noteTimings[${noteTimingIndex}]`);
     if (noteEvent) {
-      const percent = parseFloat(percentage.replace("_","."));
+      const percent = parseFloat(percentage.replace("_", "."));
       this.synthControl.randomAccessBy({percent});
     }
     else {
       debugErr(`Both noteTimingIndex and percentage required ${noteTimingIndex} ${percentage}`, noteEvent);
     }
   }
-}
+};
 
 ABCPlayer.prototype.noteScrollerAddItems = function noteScrollerAddItems({onFinish} = {}) {
   this.noteScroller && this.noteScroller.addItems({
     lastEl: `<section style="display: none" class="lastItem"><section>`,
-    items: this.currentSong.entireNoteSequence, 
+    items: this.currentSong.entireNoteSequence,
     itemIterator: scrollingNoteItemIterator.bind(this),
     onFinish: () => {
       const init = this.noteScroller?.init?.();
       onFinish?.(init);
     }
   });
-}
+};
 
 ABCPlayer.prototype.noteScrollerClear = function noteScrollerClear({onFinish}) {
-  const scrollingNoteDivs = Array.from(_.get(this.domBinding,"scrollingNotesWrapper.children", []));
+  const scrollingNoteDivs = Array.from(_.get(this.domBinding, "scrollingNotesWrapper.children", []));
   const scrollingNoteDivsLength = scrollingNoteDivs.length;//declared to constantize
   if (scrollingNoteDivsLength) {
-    let i, noteDiv;
+    let i,
+noteDiv;
     for (i in scrollingNoteDivs) {
       noteDiv = scrollingNoteDivs[i];
-      const firstChild = _.get(this.domBinding,"scrollingNotesWrapper.firstChild");
+      const firstChild = _.get(this.domBinding, "scrollingNotesWrapper.firstChild");
       if (firstChild) {
         this.domBinding.scrollingNotesWrapper.removeChild(firstChild);
-      } 
-      if (parseInt(i) === scrollingNoteDivsLength - 1) {
+      }
+      if (parseInt(i, 10) === scrollingNoteDivsLength - 1) {
         onFinish && onFinish();
       }
     }
@@ -1649,7 +1630,7 @@ ABCPlayer.prototype.noteScrollerClear = function noteScrollerClear({onFinish}) {
   else {
     onFinish && onFinish();
   }
-}
+};
 
 function CursorControl({
   onBeatChange,
@@ -1666,20 +1647,18 @@ function CursorControl({
     if (onBeatChange) onBeatChange({beatNumber, totalBeats, totalTime});
   };
   self.onEvent = function(ev) {
-    if (ev.measureStart && ev.left === null)
-      return; // abcPlayer was the second part of a tie across a measure line. Just ignore it.
-    if(ev.midiPitches && ev.midiPitches.length && ev.midiPitches[0].cmd == "note") {
+    if (ev.measureStart && ev.left === null) return; // abcPlayer was the second part of a tie across a measure line. Just ignore it.
+    if (ev.midiPitches && ev.midiPitches.length && ev.midiPitches[0].cmd == "note") {
       playerInstance?.onNoteChange({event: ev, midiPitch: ev.midiPitches[0]});
     }
-    
-    if (!shouldShowSheetMusic) return; 
+
+    if (!shouldShowSheetMusic) return;
 
     var lastSelection = dQAll("#paper svg .highlight");
-    for (var k = 0; k < lastSelection.length; k++)
-      lastSelection[k].classList.remove("highlight");
+    for (var k = 0; k < lastSelection.length; k++) lastSelection[k].classList.remove("highlight");
 
     //var el = dQ(".feedback").innerHTML = "<div class='label'>Current Note:</div>" + JSON.stringify(ev, null, 4);
-    for (var i = 0; i < ev.elements.length; i++ ) {
+    for (var i = 0; i < ev.elements.length; i++) {
       var note = ev.elements[i];
       for (var j = 0; j < note.length; j++) {
         note[j].classList.add("highlight");
@@ -1707,7 +1686,7 @@ function CursorControl({
   }
   function onFinished() {
     var els = dQAll("svg .highlight");
-    for (var i = 0; i < els.length; i++ ) {
+    for (var i = 0; i < els.length; i++) {
       els[i].classList.remove("highlight");
     }
     var cursor = dQ("#paper svg .abcjs-cursor");
@@ -1717,5 +1696,5 @@ function CursorControl({
       cursor.setAttribute("y1", 0);
       cursor.setAttribute("y2", 0);
     }
-  };
+  }
 }

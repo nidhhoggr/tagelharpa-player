@@ -1,16 +1,16 @@
 export const _base = {
   soundFontDir: "midi-js-soundfonts/FluidR3_GM/",
   errorReloadLimit: 5,
-  errorReloadResetDuration: 20000,//in milliseconds
+  errorReloadResetDuration: 20000, //in milliseconds
   shouldDebug: true,
-  debugDisabledModules: [],//"state"],//disable debugging in these modules,
+  debugDisabledModules: [], //"state"],//disable debugging in these modules,
   mobileMaxWidth: 555//width exceeding beyond are not considered mobile
-}
+};
 
 export const player = {
-  currentInstrumentIndex: 41,//41 = viola, 42 = cello
+  currentInstrumentIndex: 41, //41 = viola, 42 = cello
   refreshWhenPossible: false,
-  getSoundFontUrl: (config) =>  window.location.hostname.includes(config.prodDomain) ? `https://${config.prodDomain}/${config.soundFontDir}` : `http://localhost:3000/${config.soundFontDir}`,
+  getSoundFontUrl: (config) => (window.location.hostname.includes(config.prodDomain) ? `https://${config.prodDomain}/${config.soundFontDir}` : `http://localhost:3000/${config.soundFontDir}`),
   keyCodes: {
     prev: 118,
     next: 120,
@@ -22,7 +22,7 @@ export const player = {
   showPlayableNoteNamesInScroller: true,
   showSheetMusic: true,
   showNoteDiagram: true,
-  stateAssessmentLoopInterval: 5000,//how often to check the state,
+  stateAssessmentLoopInterval: 5000, //how often to check the state,
   stateAssessmentInactivityTimeout: 60000 * 60,
   tempoLimits: {
     min: 20,
@@ -62,11 +62,11 @@ export const instrument = {
   playableExtraNotes: {
     0: {}
   }
-}
+};
 
 export const hps = {
   ease: 0.025,
   sectionWidth: 58,
   sectionOffset: 0,
   wrapperName: ".scrollingNotesWrapper"
-}
+};

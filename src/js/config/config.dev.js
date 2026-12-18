@@ -8,7 +8,7 @@ const config = {
   isMobileBuild: false,
   errorReloadDisabled: false,
   environment: "dev",
-}
+};
 
 export default {
   ...config,
