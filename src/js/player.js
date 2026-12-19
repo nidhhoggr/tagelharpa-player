@@ -1,5 +1,4 @@
 import _ from "lodash";
-import objectHash from "object-hash";
 import utils from "./utils";
 
 const {
@@ -56,18 +55,6 @@ function ABCPlayer({
   this.currentTuneIndex = 0;
   this.transposition = 0;
   this.tempo = 0;
-
-  this.tuneSetterFilo = [];//stores an array of hashes (the arguments of set tune)
-
-  this.haltSetTuneEnabled = false;
-
-  if (this.haltSetTuneEnabled) {
-    this.setTuneCheckerFilo = [];//stores an array of integer(tuneSetCalled);
-    this.tuneSetCalled = 0;//the incremented count of time tuneSet is called
-    this.shouldHaltSetTune = false;
-    this.tuneSetStart = 0;
-    this.tuneSetFinish = 0;
-  }
 
   //stores boolean flags of whether things are enabled
   this.isEnabled = {
@@ -583,11 +570,6 @@ ABCPlayer.prototype.onKeyDown = function onKeyDown(evt) {
 
 ABCPlayer.prototype.onDomButtonInteraction = function onDomButtonInteration({elName, e}) {
   if (!this[elName]) return;
-  if (this.haltSetTuneEnabled && this.tuneSetCalled > 0) {
-    this.setTuneCheckerFilo = [];
-    this.tuneSetCalled = 0;
-    this.shouldHaltSetTune = false;
-  }
   setTimeout(() => {
     this.updateState();
   }, 1000);
@@ -728,40 +710,8 @@ ABCPlayer.prototype.load = function() {
     });
     document.onkeydown = (evt) => this.onKeyDown(evt || window.event);
 
-    if (this.haltSetTuneEnabled) {
-      this.setTuneCheckerFilo = [];
-      const resetHaltTuneInterval = 1000;
-      const resetHaltTuneChecks = () => {
-        this.shouldHaltSetTune = true;
-        setTimeout(() => {
-          debug("CHECKING SETTUNE", "CALLING HALT", this.tuneSetCalled);
-          this.tuneSetCalled = 0;
-          this.shouldHaltSetTune = false;
-        }, resetHaltTuneInterval);
-      };
-      setInterval(() => {
-        debug("CHECKING SETTUNE", this.tuneSetCalled);
-        if (this.tuneSetCalled > 15) {
-          resetHaltTuneChecks();
-        }
-        else if (this.tuneSetCalled > 0) {
-          this.setTuneCheckerFilo.push(this.tuneSetCalled);
-          if (this.setTuneCheckerFilo.length == 3) {
-            if (_.uniq(this.setTuneCheckerFilo).length == 1) {
-              debug("FILO REACHED", this.setTuneCheckerFilo);
-              this.setTuneCheckerFilo = [];
-              resetHaltTuneChecks();
-            }
-            else {
-              this.setTuneCheckerFilo.shift();
-            }
-          }
-        }
-        else {
-          this.shouldHaltSetTune = false;
-        }
-      }, resetHaltTuneInterval);
-    }
+    //a tune can also end, or be stopped or replaced, without the button being pressed
+    setInterval(() => this.updatePlayButton(), PLAY_BUTTON_REFRESH_MS);
 
     resolve({player: this});
   });
@@ -1108,6 +1058,22 @@ ABCPlayer.prototype.setCurrentSongNoteSequence = function({visualObj, onFinish})
   });
 };
 
+//the play button shows pause while a tune is playing (see span.start.playing in app.scss)
+const PLAY_BUTTON_REFRESH_MS = 250;
+
+ABCPlayer.prototype.isPlaying = function isPlaying() {
+  return !!this.synthControl?.timer?.isRunning;
+};
+
+ABCPlayer.prototype.updatePlayButton = function updatePlayButton() {
+  const button = this.domBinding?.start;
+  if (!button) return;
+  const playing = this.isPlaying();
+  if (button.classList.contains("playing") === playing) return;
+  button.classList.toggle("playing", playing);
+  button.dataset.tooltip = playing ? "Pause" : "Play";
+};
+
 ABCPlayer.prototype.start = function() {
   if (this.isSettingTune()) return;
   if (!dQ("section.lastItem")) {
@@ -1123,7 +1089,8 @@ ABCPlayer.prototype.start = function() {
     }, 2000);
   }
   else if (this.synthControl) {
-      this.synthControl.play();
+      //the timer starts or pauses once the audio context resumes
+      Promise.resolve(this.synthControl.play()).then(() => this.updatePlayButton());
       if (this.onStartCbQueue.length) {
         this.synthControl?.pause();
         _.each(this.onStartCbQueue, (cq, i) => {
@@ -1178,7 +1145,8 @@ ABCPlayer.prototype.changeSong = function(args) {
   this.unsetUrlTempo();
   this.unsetUrlTuning();
   this.stop({changeSong: true, ...args});
-  this.songSelector.selectByIndex(this.currentTuneIndex);
+  //only reflect the song in the dropdown: its onChange would call changeSong again
+  this.songSelector.selectByIndex(this.currentTuneIndex, {silent: true});
   this.onChangeSong();
   //in case we do no refresh, unset these functions set by clientparam eveluation
 };
@@ -1449,20 +1417,11 @@ const fadeEffect = ({fadeIn} = {}) => {
 
 ABCPlayer.prototype.settingTuneStart = function settingTuneStart(tuneIndex) {
   this.isSettingTuneByIndex = tuneIndex;
-  if (this.haltSetTuneEnabled) {
-    this.tuneSetStart++;
-    this.tuneSetCalled++;
-    debug("SETTUNE START", this.tuneSetCalled);
-  }
   fadeEffect({fadeIn: true});
 };
 
 ABCPlayer.prototype.settingTuneFinish = function settingTuneFinish() {
   this.isSettingTuneByIndex = undefined;
-  if (this.haltSetTuneEnabled) {
-    this.tuneSetFinish++;
-    debug("SETTUNE FINISH", this.tuneSetCalled);
-  }
   if (!this.isEnabled.disableDurationalMargins) this.enableDurationalMargins();
   fadeEffect();
 };
@@ -1480,39 +1439,7 @@ ABCPlayer.prototype.setTune = function setTune({
     calledFrom = null//string: description of the calling function
   }) {
   return new Promise((resolve, reject) => {
-    let onSuccessDefinition = null;
-    if (onSuccess) {
-      onSuccessDefinition = onSuccess.toString();
-    }
-    const toHash = {
-      onSuccessDefinition,
-      userAction,
-      abcOptions,
-      currentSong: _.omit(currentSong, "playerInstance"),
-      isSameSong,
-      calledFrom
-    };
-    const hash = objectHash(toHash);
-    this.tuneSetterFilo.push(hash);
-    if (this.tuneSetterFilo.length == 3) {
-      if (_.uniq(this.tuneSetterFilo).length == 1) {
-        debug("HASH FILO REACHED", this.tuneSetterFilo, toHash);
-        this.tuneSetterFilo = [];
-        return resolve();
-      }
-
-        this.tuneSetterFilo.shift();
-    }
     this.settingTuneStart(this.currentTuneIndex);
-    if (this.haltSetTuneEnabled && this.shouldHaltSetTune) {
-      this.settingTuneFinish();
-      return resolve();
-    }
-    //else if(this.tuneSetStart > this.tuneSetFinish + 1) {
-      //debug("TUNE SET OUT OF COUNT", this.tuneSetStart, this.tuneSetFinish);
-      //this.settingTuneFinish();
-      //return resolve();
-    //}
     if (!currentSong) {
       this.currentSong = this.songs.loadSong({songIndex: this.currentTuneIndex});
     }
@@ -1629,10 +1556,6 @@ function shouldReuseInstances(calledFrom, from = ["tuning"]) {
 
 ABCPlayer.prototype._setTune = function _setTune({calledFrom, userAction, onSuccess, onError, resolve, reject} = {}) {
   this.settingTuneStart(this.currentTuneIndex);
-  if (this.haltSetTuneEnabled && this.shouldHaltSetTune) {
-    this.settingTuneFinish();
-    return resolve();
-  }
   this.synthControl?.setTune?.(this.audioParams.visualObj, userAction, this.audioParams.options).then((response) => {
     debug("setTune 1:", response);
     //if its called by anything other than  tempo

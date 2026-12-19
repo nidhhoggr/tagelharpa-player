@@ -1,6 +1,8 @@
 import makePlayer from "./support/makePlayer";
 import Instrument from "../src/js/instruments/tagelharpa";
 import FakeInstrument from "./support/fakeInstrument";
+import CustomSelect from "../src/js/vanilla-js-dropdown";
+import { FakeElement, installFakeDom } from "./support/fakeDom";
 import { instrument as instrumentConfig } from "../src/js/config/base";
 
 // _updateTuning does the real work (re-renders the tune); stand in for it with what matters
@@ -451,5 +453,170 @@ describe("a player with a different instrument", () => {
     player.tuningDown();
     player.tuningUp();
     expect(player._updateTuning.mock.calls.map(([index]) => index)).toEqual([0, 0]);
+  });
+});
+
+describe("changeSong", () => {
+  function songPlayer() {
+    const player = makePlayer();
+    player.synthControl = { stop: jest.fn() };
+    player.unsetUrlTransposition = jest.fn();
+    player.unsetUrlTempo = jest.fn();
+    player.unsetUrlTuning = jest.fn();
+    player.onChangeSong = jest.fn();
+    player.stop = jest.fn();
+    return player;
+  }
+
+  test("only reflects the song in the dropdown, silently", () => {
+    const player = songPlayer();
+    player.songSelector = { selectByIndex: jest.fn() };
+    player.currentTuneIndex = 7;
+    player.changeSong({ currentTuneIndex: 7 });
+    expect(player.songSelector.selectByIndex).toHaveBeenCalledWith(7, { silent: true });
+  });
+
+  test("a selector that reports changes does not call changeSong again", () => {
+    const player = songPlayer();
+    let depth = 0;
+    //like the dropdown: selecting reports onChange (which calls changeSong) unless silent
+    player.songSelector = {
+      selectByIndex: jest.fn((index, { silent } = {}) => {
+        if (!silent && depth++ < 20) player.changeSong({ currentTuneIndex: index });
+      }),
+    };
+    player.currentTuneIndex = 3;
+    player.changeSong({ currentTuneIndex: 3 });
+    expect(player.stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The real dropdown wired to the real changeSong, the way reloadSongSelector does it. Without
+// the browser's rule that element.click() ignores a nested click on the same element, every
+// song change used to call changeSong again, without end.
+describe("changeSong with the real dropdown", () => {
+  afterEach(() => { FakeElement.clickGuard = true; });
+
+  function wired() {
+    const player = makePlayer();
+    player.synthControl = { stop: jest.fn() };
+    player.unsetUrlTransposition = jest.fn();
+    player.unsetUrlTempo = jest.fn();
+    player.unsetUrlTuning = jest.fn();
+    player.onChangeSong = jest.fn();
+    player.stop = jest.fn();
+    let calls = 0;
+    const realChangeSong = player.changeSong.bind(player);
+    player.changeSong = (args) => {
+      if (++calls > 25) throw new Error("changeSong is recursing");
+      return realChangeSong(args);
+    };
+    const { select } = installFakeDom(["One", "Two", "Three"]);
+    player.songSelector = new CustomSelect({
+      elem: select,
+      onChange: (songIndex) => {
+        player.currentTuneIndex = songIndex;
+        player.changeSong({ currentTuneIndex: songIndex });
+      },
+    });
+    return { player, calls: () => calls };
+  }
+
+  test.each([true, false])("one song change is one changeSong (click guard: %s)", (guard) => {
+    FakeElement.clickGuard = guard;
+    const { player, calls } = wired();
+    player.currentTuneIndex = 2;
+    player.changeSong({ currentTuneIndex: 2 });
+    expect(calls()).toBe(1);
+    expect(player.stop).toHaveBeenCalledTimes(1);
+    expect(player.songSelector.getSelectedIndex()).toBe(2);
+  });
+
+  test.each([true, false])("choosing a song in the dropdown is one changeSong (click guard: %s)", (guard) => {
+    FakeElement.clickGuard = guard;
+    const { player, calls } = wired();
+    player.songSelector.selectByIndex(1);
+    expect(calls()).toBe(1);
+    expect(player.currentTuneIndex).toBe(1);
+    expect(player.songSelector.getSelectedIndex()).toBe(1);
+  });
+});
+
+describe("setTune", () => {
+  //setTune used to drop a call when it got the same arguments three times in a row
+  test("does the work every time, however often it is called with the same arguments", () => {
+    const player = makePlayer();
+    player.settingTuneStart = jest.fn();
+    player.settingTuneFinish = jest.fn();
+    player.noteScroller = undefined;
+    const song = { abc: "X:1\nK:C\nC", name: "x", original: {} };
+    const args = { userAction: true, isSameSong: true, currentSong: song, calledFrom: "stop" };
+    const results = [];
+    for (let i = 0; i < 5; i++) {
+      results.push(player.setTune(args).catch(() => {}));
+    }
+    return Promise.all(results).then(() => {
+      expect(player.settingTuneStart).toHaveBeenCalledTimes(5);
+    });
+  });
+});
+
+describe("the play button", () => {
+  function buttonPlayer() {
+    const player = makePlayer();
+    const names = new Set();
+    player.domBinding = {
+      start: {
+        dataset: { tooltip: "Play" },
+        classList: {
+          contains: (n) => names.has(n),
+          toggle: jest.fn((n, on) => (on ? names.add(n) : names.delete(n))),
+        },
+      },
+    };
+    return player;
+  }
+  const running = (isRunning) => ({ timer: { isRunning } });
+
+  test("isPlaying follows the synth timer", () => {
+    const player = makePlayer();
+    expect(player.isPlaying()).toBe(false);
+    player.synthControl = running(true);
+    expect(player.isPlaying()).toBe(true);
+    player.synthControl = running(false);
+    expect(player.isPlaying()).toBe(false);
+    player.synthControl = {};
+    expect(player.isPlaying()).toBe(false);
+  });
+
+  test("shows pause while playing, and play again once paused", () => {
+    const player = buttonPlayer();
+    const { start } = player.domBinding;
+    player.synthControl = running(true);
+    player.updatePlayButton();
+    expect(start.classList.contains("playing")).toBe(true);
+    expect(start.dataset.tooltip).toBe("Pause");
+    player.synthControl = running(false);
+    player.updatePlayButton();
+    expect(start.classList.contains("playing")).toBe(false);
+    expect(start.dataset.tooltip).toBe("Play");
+  });
+
+  test("only touches the button when the state changed", () => {
+    const player = buttonPlayer();
+    player.synthControl = running(true);
+    player.updatePlayButton();
+    player.updatePlayButton();
+    player.updatePlayButton();
+    expect(player.domBinding.start.classList.toggle).toHaveBeenCalledTimes(1);
+  });
+
+  test("does nothing without a play button, or before there is a synth", () => {
+    const player = makePlayer();
+    player.domBinding = {};
+    expect(() => player.updatePlayButton()).not.toThrow();
+    const withButton = buttonPlayer();
+    withButton.updatePlayButton();
+    expect(withButton.domBinding.start.classList.toggle).not.toHaveBeenCalled();
   });
 });

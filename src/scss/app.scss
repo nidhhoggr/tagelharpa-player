@@ -269,6 +269,13 @@ select {
       &:hover {
         background-image: url("../images/content/player/play-active.svg");
       }
+      //while a tune is playing the button pauses it, so it shows pause
+      &.playing {
+        background-image: url("../images/content/player/pause.svg");
+        &:hover {
+          background-image: url("../images/content/player/pause-active.svg");
+        }
+      }
     }
 
     span.enableRepeatingSegments,
