@@ -11,7 +11,7 @@ import "../scss/vanilla-js-dropdown.css";
 import ABCSongs from "./songs";
 import ABCSong from "./song";
 import ABCPlayer from "./player";
-import Instrument from "./instrument";
+import Instrument from "./instruments/tagelharpa";
 import Storage from "./storage";
 import HPS from "./hps";
 import StateManagement from "./state";
@@ -37,17 +37,12 @@ const abcPlayer = new ABCPlayer({
     HPS,
     CustomSelect,
     ldCover,
-    Storage
+    Storage,
+    tippy,
   },
   stateMgr,
   options: config
 });
 abcPlayer.load().then(({player}) => {
-  if (!player.options.isMobileBuild) { tippy('[data-tooltip]', {
-    onShow(instance) {
-      const tooltip = _.get(instance, "reference.dataset.tooltip");
-      tooltip && instance.setContent(tooltip);
-      return !!tooltip;
-    }
-  }); }
+  player.tooltipify();
 });

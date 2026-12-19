@@ -1,4 +1,5 @@
 import _ from "lodash";
+import objectHash from "object-hash";
 import utils from "./utils";
 
 const {
@@ -20,7 +21,10 @@ const {
   dQAll,
   timeoutElOp,
   parseYTVideoId,
+  isSafeFilename,
 } = utils({from: "player"});
+
+const FOLKWIKI_ABC_URL = "https://s3.amazonaws.com/compatibility.folktabs.com/abc/folkwiki/";
 
 function ABCPlayer({
   abcjs,
@@ -36,26 +40,34 @@ function ABCPlayer({
 
   this.storage = new ioc.Storage({namespace: "player"});
 
-  //stores and instance to vaniallljsdropdown
+  //stores an instance to vanillajsdropdown
   //available after player is loaded
   this.songSelector = null;
 
   this.playerOptions = options.player;
-  this.instrumentOptions = options.instrument;
-  this.instrumentOptions.pitchToNoteName = abcjs.synth.pitchToNoteName;
+  //our own copy: the plug groups etc. change as the player is used, and that must not write
+  //back into the shared config
+  this.instrumentOptions = {...options.instrument, pitchToNoteName: abcjs.synth.pitchToNoteName};
   this.hpsOptions = options.hps;
   this.hpsOptions.disableScrolling = this.disableScrolling.bind(this);
 
+  //the tune index being set right now (so the controls ignore input until it is done)
   this.isSettingTuneByIndex = undefined;
   this.currentTuneIndex = 0;
   this.transposition = 0;
   this.tempo = 0;
 
-  this.haltSetTuneEnabled = true;
-  this.tuneSetCalled = 0;
-  this.shouldHaltSetTune = false;
-  this.tuneSetStart = 0;
-  this.tuneSetFinish = 0;
+  this.tuneSetterFilo = [];//stores an array of hashes (the arguments of set tune)
+
+  this.haltSetTuneEnabled = false;
+
+  if (this.haltSetTuneEnabled) {
+    this.setTuneCheckerFilo = [];//stores an array of integer(tuneSetCalled);
+    this.tuneSetCalled = 0;//the incremented count of time tuneSet is called
+    this.shouldHaltSetTune = false;
+    this.tuneSetStart = 0;
+    this.tuneSetFinish = 0;
+  }
 
   //stores boolean flags of whether things are enabled
   this.isEnabled = {
@@ -87,6 +99,8 @@ function ABCPlayer({
     "unsetUrlTempo",
     "unsetUrlTransposition",
     "unsetUrlTuning",
+    "firstGroup",
+    "secondGroup",
     //playercontrols,
     //"enableMobileView",
     //"disableMobileView",
@@ -104,6 +118,9 @@ function ABCPlayer({
     "ldcvTransposeUp",
     "ldcvTransposeDown",
   ];
+
+  //buttons that keep firing (by 5) while the mouse is held down
+  this.repeatWhileHeld = ["transposeUp", "transposeDown", "tempoUp", "tempoDown"];
 
   this.domBindingKeys = [
     ...this.domButtonSelectors,
@@ -127,6 +144,8 @@ function ABCPlayer({
     "ctp", //currentTransposition
     "ct", //currentTempo
     "cni", //currentNoteIndex
+    "fgp", //firstGroupPlugged
+    "sgp", //SecondGroupPlugged,
     "erc", //error reload count,
     "imb", //isMobileBuild,
     "pve", //pageViewEnabled
@@ -162,9 +181,10 @@ function ABCPlayer({
           const firstPitch = _.get(abcElem, "midiPitches[0]");
           if (firstPitch) {
             const currentNoteIndex = _.get(firstPitch, "ensIndexes[0]");
-            if (currentNoteIndex >= 0)
-              { this.noteScrollerItemOnClick(undefined, {currentNoteIndex}); }
+            if (currentNoteIndex >= 0) {
+              this.noteScrollerItemOnClick(undefined, {currentNoteIndex: currentNoteIndex});
               this.assessState({currentNoteIndex});
+            }
           }
         }
       }).catch((error) => {
@@ -357,6 +377,7 @@ ABCPlayer.prototype.editSong = function editSong() {
   else {
     _song = this.currentSong.abc;
   }
+
   dQ("textarea.createSongTextarea").value = _song;
   this.ldCover.get().then((res) => {
     if (res === "add") {
@@ -394,9 +415,9 @@ ABCPlayer.prototype.onNoteChange = function onNoteChange({event, midiPitch: {
     const index = event.ensIndex;
     if (_.isNaN(index)) return;
     this.currentNoteIndex = index;
+    const snItem = this.getNoteScrollerItem({currentNoteIndex: index});
     this.updateState();
-    if (!this.isEnabled.pageView) {
-      const snItem = this.getNoteScrollerItem({currentNoteIndex: index});
+    if (!this.isEnabled.pageView && snItem) {
       try {
         const firstLeft = scrollingNotesWrapper.getBoundingClientRect();
         const snItemRect = snItem.getBoundingClientRect();
@@ -406,7 +427,7 @@ ABCPlayer.prototype.onNoteChange = function onNoteChange({event, midiPitch: {
         this.noteScroller.setScrollerXPos({xpos: offset});
       }
       catch (err) {
-        debugErr(`Could not calculate offset`);
+        debugErr(`Could not calculate offset`, err.message);
       }
     }
     const scrollingNoteDivs = dQAll(".scrollingNotesWrapper section") || [];
@@ -440,12 +461,15 @@ ABCPlayer.prototype.onChangeSong = function() {
     this.disableScrolling();
     this.domBinding.scrollingNotesWrapper.show("inline-block");
   }
-  if (this.currentSong.media) {
-    const videoId = parseYTVideoId(this.currentSong.media);
-    this.domBinding.YtLiteLoader.innerHTML = `<lite-youtube videoid="${videoId}" playlabel="${this.currentSong.name}"></lite-youtube>`;
-  }
-  else {
-    this.domBinding.YtLiteLoader.innerHTML = ``;
+  //the title and media url come from the ABC (which can be fetched or user-created),
+  //so build the element with DOM APIs rather than interpolating them into HTML
+  this.domBinding.YtLiteLoader.textContent = "";
+  const videoId = parseYTVideoId(this.currentSong.media);
+  if (videoId) {
+    const yt = document.createElement("lite-youtube");
+    yt.setAttribute("videoid", videoId);
+    yt.setAttribute("playlabel", this.currentSong.name || "");
+    this.domBinding.YtLiteLoader.appendChild(yt);
   }
   window.scrollTo({
     top: 0,
@@ -468,6 +492,10 @@ ABCPlayer.prototype.reloadSongSelector = function({playerInstance: player}) {
         },
         onOpen: () => {
           player.enableScrolling();
+          const index = player.currentTuneIndex || 0;
+          const container = dQ(".js-Dropdown-list");
+          const itemEl = dQ(`li[data-index="${index}"]`);
+          if (container && itemEl) container.scrollTop = itemEl.offsetTop;
           player.domBinding.scrollingNotesWrapper.hide();
           player.domBinding.YtLiteLoader.hide();
         },
@@ -484,6 +512,86 @@ ABCPlayer.prototype.reloadSongSelector = function({playerInstance: player}) {
       });
     }
   });
+};
+
+const AUDIO_BUFFER_ERROR = "Failed to set the 'buffer' property on 'AudioBufferSourceNode'";
+
+//Handles uncaught errors and unhandled rejections: reload the page (keeping state in the url)
+//up to errorReloadLimit times, then wait errorReloadResetDuration before counting again.
+ABCPlayer.prototype.handleError = function handleError(err) {
+  debugErr(err);
+  //an ErrorEvent has .message / .error, a PromiseRejectionEvent has .reason
+  const message = String(err?.message || err?.error?.message || err?.reason?.message || err?.reason || err || "");
+  debugErr(`Error occurred: ${message}`);
+  const { errorReloadLimit, errorReloadDisabled, errorReloadResetDuration } = this.options || {};
+  if (this.errorReloadCount < errorReloadLimit) {
+    setTimeout(() => {
+      if (message.includes(AUDIO_BUFFER_ERROR)) {
+        return debugErr(`Skipping reload when error matching 'AudioBufferSourceNode'`);
+      }
+      if (!errorReloadDisabled) {
+        this.updateState({
+          errorReloadCount: this.errorReloadCount + 1,
+          onFinish: () => {
+            window.location.reload();
+          }
+        });
+      }
+    }, 2000);
+  }
+  else if (this.errorReloadCount >= errorReloadLimit) {
+    setTimeout(() => {
+      this.errorReloadCount = 0;
+    }, errorReloadResetDuration);
+  }
+};
+
+//Keyboard shortcuts. The keys are function keys (F5 refresh, F7-F9 prev/play/next) that the
+//browser also acts on, so a handled key must not fall through to the browser.
+ABCPlayer.prototype.onKeyDown = function onKeyDown(evt) {
+  const { keyCode } = evt;
+  const { keyCodes } = this.playerOptions;
+  if (!keyCodes) return;
+  //if the song editor is on we won't listen to shortcuts
+  if (this.ldCover.isOn()) return;
+  //never take keys (the fullscreen shortcut is "f") from something being typed into
+  const tag = evt.target?.tagName;
+  if (evt.target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+  let handler;
+  if (keyCode === keyCodes.esc) {
+    handler = () => this.reloadWindow({cti: this.currentTuneIndex});
+  }
+  else if (keyCode === keyCodes.prev) {
+    handler = () => this.songPrev();
+  }
+  else if (keyCode === keyCodes.play) {
+    handler = () => this.start();
+  }
+  else if (keyCode === keyCodes.next) {
+    handler = () => this.songNext();
+  }
+  else if (keyCode === keyCodes.refresh) {
+    handler = () => this.reloadWindow();
+  }
+  else if (keyCode === keyCodes.fullscreen) {
+    handler = () => this.enableFullscreen();
+  }
+  if (!handler) return;
+  evt.preventDefault?.();
+  handler();
+};
+
+ABCPlayer.prototype.onDomButtonInteraction = function onDomButtonInteration({elName, e}) {
+  if (!this[elName]) return;
+  if (this.haltSetTuneEnabled && this.tuneSetCalled > 0) {
+    this.setTuneCheckerFilo = [];
+    this.tuneSetCalled = 0;
+    this.shouldHaltSetTune = false;
+  }
+  setTimeout(() => {
+    this.updateState();
+  }, 1000);
+  return this[elName].bind(this)(e);
 };
 
 ABCPlayer.prototype.load = function() {
@@ -509,13 +617,10 @@ ABCPlayer.prototype.load = function() {
       try {
         clickBinder({
           el: this.domBinding[elName],
+          //only the steppers repeat while held (by 5); holding start or a toggle must not
+          repeat: this.repeatWhileHeld.includes(elName),
           eventCb: (e) => {
-            if (this.haltSetTuneEnabled && this.tuneSetCalled > 0) {
-              this.setTuneCheckerFilo = [];
-              this.tuneSetCalled = 0;
-              this.shouldHaltSetTune = false;
-            }
-            return this[elName].bind(this)(e);
+            this.onDomButtonInteraction({elName, e});
           }
         });
       }
@@ -549,36 +654,10 @@ ABCPlayer.prototype.load = function() {
     }
 
     this.instrument = new this.ioc.Instrument(this.instrumentOptions);
+    this.applyInstrument();
     this.noteScroller = new this.ioc.HPS(this.hpsOptions.wrapperName, this.hpsOptions);
     this.songs.load({playerInstance: this});
     this.setCurrentSongFromClientParam();
-
-    const _handleErr = (err) => {
-      debugErr(err);
-      const error = err?.message || err?.error?.mesage || err;
-      debugErr(`Error occurred: ${error}`);
-      if (this.errorReloadCount < this.options?.errorReloadLimit) {
-        setTimeout(() => {
-          if (error?.reason?.message?.includes("Failed to set the 'buffer' property on 'AudioBufferSourceNode'")) {
-            return debugErr(`Skipping reload when error matching 'AudioBufferSourceNode'`);
-          }
-
-            if (!this.options?.errorReloadDisabled) {
-              this.updateState({
-                errorReloadCount: this.errorReloadCount + 1,
-                onFinish: () => {
-                  window.location.reload();
-                }
-              });
-            }
-        }, 2000);
-      }
-      else if (this.errorReloadCount >= this.options?.errorReloadLimit) {
-        setTimeout(() => {
-          this.errorReloadCount = 0;
-        }, this.errorReloadResetDuration);
-      }
-    };
 
     const urlProcessing = this.evaluateClientParams();
 
@@ -605,7 +684,7 @@ ABCPlayer.prototype.load = function() {
       //decrese the width of the section
       onSuccesses.push(() => domAddClass({el: dQ("main"), className: "mobile"}));
       timeoutElOp({
-        el: this.domBinding.playercontrols,
+        el: () => this.domBinding.playercontrols,
         fn: (el) => el.style.transform = "scale(0.8)",
       });
     }
@@ -623,21 +702,18 @@ ABCPlayer.prototype.load = function() {
       this.processClientParams(urlProcessing);
       if (this.isEnabled.pageView) {
         timeoutElOp({
-          el: dQ("section.lastItem"),
+          el: () => dQ("section.lastItem"),
           fn: () => this.enablePageView({withReset: true}),
           waitStart: 2000,
         });
       }
       this.reloadSongSelector({playerInstance: player});
-      window.onerror = function (message, file, line, col, error) {
-        _handleErr(error);
-      };
-      window.addEventListener("error", function (e) {
-        _handleErr(e);
-      });
-      window.addEventListener('unhandledrejection', function (e) {
-        _handleErr(e);
-      });
+      //"error" also reaches window.onerror, so it is registered once, not both ways
+      window.addEventListener("error", (e) => this.handleError(e));
+      window.addEventListener("unhandledrejection", (e) => this.handleError(e));
+      setInterval(() => {
+        this.updateState();
+      }, this.playerOptions.stateAssessmentLoopInterval);
       this.stateMgr.idleWatcher({
         playerInstance: this,
         inactiveTimeout: this.playerOptions.stateAssessmentInactivityTimeout,
@@ -649,38 +725,8 @@ ABCPlayer.prototype.load = function() {
           this.reloadWindow();
         }
       });
-      setInterval(() => {
-        this.updateState();
-      }, this.playerOptions.stateAssessmentLoopInterval);
-
-      this.songs.load({playerInstance: this, songIndex: urlProcessing.currentTuneIndex});
     });
-    document.onkeydown = (evt) => {
-      evt = evt || window.event;
-      const { keyCode } = evt;
-      const { keyCodes } = this.playerOptions;
-      if (!keyCodes) return;
-      //if the song editor is on we won't listen to shortcuts
-      if (this.ldCover.isOn()) return;
-      if (keyCode === keyCodes.esc) {
-        this.reloadWindow({cti: this.currentTuneIndex});
-      }
-      else if (keyCode === keyCodes.prev) {
-        this.songPrev();
-      }
-      else if (keyCode === keyCodes.play) {
-        this.start();
-      }
-      else if (keyCode === keyCodes.next) {
-        this.songNext();
-      }
-      else if (keyCode === keyCodes.refresh) {
-        this.reloadWindow();
-      }
-      else if (keyCode === keyCodes.fullscreen) {
-        this.enableFullscreen();
-      }
-    };
+    document.onkeydown = (evt) => this.onKeyDown(evt || window.event);
 
     if (this.haltSetTuneEnabled) {
       this.setTuneCheckerFilo = [];
@@ -695,7 +741,7 @@ ABCPlayer.prototype.load = function() {
       };
       setInterval(() => {
         debug("CHECKING SETTUNE", this.tuneSetCalled);
-        if (this.tuneSetCalled > 10) {
+        if (this.tuneSetCalled > 15) {
           resetHaltTuneChecks();
         }
         else if (this.tuneSetCalled > 0) {
@@ -741,10 +787,43 @@ ABCPlayer.prototype.reloadWindow = function(appendingObject) {
   }
 };
 
+//Takes from the instrument what the player needs to know about it.
+ABCPlayer.prototype.applyInstrument = function applyInstrument() {
+  const { midiProgram } = this.instrument;
+  //otherwise the program the player was configured with stays
+  if (isNumber(midiProgram)) this.audioParams.options.program = midiProgram;
+};
+
+ABCPlayer.prototype.hasPluggableGroups = function hasPluggableGroups() {
+  return !!this.instrument?.capabilities?.pluggableGroups;
+};
+
+//`skipUpdate` and `tuning` are instructions for this call, not instrument state, so they are
+//not kept in instrumentOptions. (The tuning is applied afterwards by _updateTuning.)
 ABCPlayer.prototype.instrumentReload = function(options = {}) {
-  this.instrumentOptions = _.merge(this.instrumentOptions, options);
+  const { skipUpdate, tuning, ...instrumentOptions } = options;
+  Object.assign(this.instrumentOptions, instrumentOptions);
   this.instrument = new this.ioc.Instrument(this.instrumentOptions);
-  if (options.skipUpdate) return;
+  this.applyInstrument();
+  if (!this.hasPluggableGroups()) {
+    this.domBinding.firstGroup?.hide();
+    this.domBinding.secondGroup?.hide();
+  }
+  else {
+    if (!this.instrument.isFirstGroupPlugged) {
+      this.domBinding.firstGroup.classList.remove("plugged");
+    }
+    else {
+      updateClasses(this.domBinding, "firstGroup", ["plugged"]);
+    }
+    if (!this.instrument.isSecondGroupPlugged) {
+      this.domBinding.secondGroup.classList.remove("plugged");
+    }
+    else {
+      updateClasses(this.domBinding, "secondGroup", ["plugged"]);
+    }
+  }
+  if (skipUpdate) return;
   this._updateTuning();
   this.updateState();
 };
@@ -755,18 +834,37 @@ ABCPlayer.prototype.setCurrentSongFromClientParam = function() {
   this.disableRepeatingSegmentsFromClientParam();
   this.disableDurationalMarginsFromClientParam();
   const clientParam = parseInt(this.clientParams.cti, 10);
-  if (this.clientParams.fn) {
-    const filename = this.clientParams.fn;
-    fetch(`https://s3.amazonaws.com/compatibility.folktabs.com/abc/folkwiki/${filename}.abc`)
-      .then(data => data.text())
+  const filename = this.clientParams.fn;
+  if (filename && !isSafeFilename(filename)) {
+    debugErr("Ignoring unsafe fn parameter");
+  }
+  if (isSafeFilename(filename)) {
+    fetch(`${FOLKWIKI_ABC_URL}${encodeURIComponent(filename)}.abc`)
+      .then(response => {
+        //without this an S3 error document would be added (and stored) as a song
+        if (!response.ok) throw new Error(`Could not load ${filename}: HTTP ${response.status}`);
+        return response.text();
+      })
       .then(data => {
         if (data) {
           debug("FETCH RESULT", data);
-          this.filename = filename;
           debug("ADD SONG FROM", filename);
-          this.songs.addSong({filename, song: data, changeSong: true});
+          try {
+            const {index} = this.songs.addSong({filename, song: data, changeSong: true});
+            if (index) {
+              this.currentTuneIndex = index;
+              const song = this.songs.loadSong({songIndex: index});
+              if (song) {
+                this.currentSong = song;
+              }
+            }
+          }
+          catch (err) {
+            debugErr(err);
+          }
         }
-      });
+      })
+      .catch(debugErr);
   }
   else if (isNumber(clientParam)) {
     this.currentTuneIndex = clientParam;
@@ -793,7 +891,7 @@ ABCPlayer.prototype.disableRepeatingSegmentsFromClientParam = function() {
 };
 
 ABCPlayer.prototype.disableDurationalMarginsFromClientParam = function() {
-  const clientParam = parseInt(this.clientParams.drs, 10);
+  const clientParam = parseInt(this.clientParams.ddm, 10);
   if (clientParam === 1) {
     this.isEnabled.disableDurationalMargins = true;
     this.domBinding.disableDurationalMargins.hide();
@@ -816,6 +914,16 @@ ABCPlayer.prototype.evaluateClientParams = function() {
   clientParam = parseInt(this.clientParams.cti, 10);
   if (isNumber(clientParam)) {
     toSet.currentTuneIndex = clientParam;
+  }
+
+  clientParam = parseInt(this.clientParams.fgp, 10);
+  if (isNumber(clientParam) && this.hasPluggableGroups()) {
+    toSet["instrumentOptions.isFirstGroupPlugged"] = !(clientParam === 0);
+  }
+
+  clientParam = parseInt(this.clientParams.sgp, 10);
+  if (isNumber(clientParam) && this.hasPluggableGroups()) {
+    toSet["instrumentOptions.isSecondGroupPlugged"] = !(clientParam === 0);
   }
 
   clientParam = parseInt(this.clientParams.erc, 10);
@@ -875,6 +983,13 @@ ABCPlayer.prototype.evaluateClientParams = function() {
 };
 
 ABCPlayer.prototype.processClientParams = function(toSet) {
+  //these are booleans, so test for presence: false (fgp=0, sgp=0) is a value to restore
+  if ("instrumentOptions.isFirstGroupPlugged" in toSet) {
+    this.instrumentOptions.isFirstGroupPlugged = toSet["instrumentOptions.isFirstGroupPlugged"];
+  }
+  if ("instrumentOptions.isSecondGroupPlugged" in toSet) {
+    this.instrumentOptions.isSecondGroupPlugged = toSet["instrumentOptions.isSecondGroupPlugged"];
+  }
   if (toSet.errorReloadCount) {
     this.errorReloadCount = toSet.errorReloadCount;
   }
@@ -927,17 +1042,24 @@ ABCPlayer.prototype.processClientParams = function(toSet) {
 
 ABCPlayer.prototype.setNoteDiagram = function({pitchIndex, currentNote}) {
   if (!this.playerOptions.showNoteDiagram) return;
-
+  this.domBinding.noteDiagram.removeAttribute("data-tooltip");
   if (!currentNote) {
     currentNote = this.abcjs.synth.pitchToNoteName[pitchIndex];
   }
   const tuningKey = this.instrument.getTuningKeyAbbr();
-  if ((pitchIndex < this.currentSong?.compatibility?.pitchReached.min
-    || (pitchIndex > this.currentSong?.compatibility?.pitchReached.max))) {
+  if (!this.instrument.isPlayable({pitchIndex})) {
     this.domBinding.noteDiagram.innerHTML = `<div class="playable_tuning-${tuningKey} unplayable-note"><h1>${currentNote}</h1></div>`;
+  }
+  else if (_.get(this.currentSong, "compatibility.compatiblePitches.incompatible")?.includes?.(pitchIndex)) {
+    this.domBinding.noteDiagram.innerHTML = `<div class="playable_tuning-${tuningKey} incompatible playable_pitch-${pitchIndex}"><h1>${currentNote}</h1></div>`;
   }
   else {
     this.domBinding.noteDiagram.innerHTML = `<div class="playable_tuning-${tuningKey} playable_pitch-${pitchIndex}"><h1>${currentNote}</h1></div>`;
+  }
+  const peno = this.instrument.getPeno({pitchIndex});
+  if (peno) {
+    this.domBinding.noteDiagram.setAttribute("data-tooltip", peno.description);
+    this.tooltipify({el: "div.noteDiagram"});
   }
 };
 
@@ -950,24 +1072,19 @@ ABCPlayer.prototype.setCurrentSongNoteSequence = function({visualObj, onFinish})
   if (lines?.length === 0) return onFinish?.(0);
   lines.map((line, lKey) => {
     const cmd = _.get(line, "midiPitches[0].cmd");
-    /*
-    if (cmd == "tempo") {
-      const duration = line.duration;
-      const percentage = _.round((durationReached * 1000 / totalDuration), 5);
-      const ensIndex = this.currentSong.entireNoteSequence.push({
-        duration,
-        durationReached,
-        _percentage: percentage,
-        percentage: percentage.toString().replace(".","_"),
-      }) - 1;
-      this.audioParams.visualObj.noteTimings[lKey].ensIndex = ensIndex;
-      this.currentSong.entireNoteSequence[ensIndex].noteTimingIndex = lKey;
-      this.currentSong.entireNoteSequence[ensIndex].ensIndex = ensIndex;
-      durationReached += duration;
-    } else
-    */
     if (["rest", "note"].includes(cmd)) {
-      const pitchIndex = line.midiPitches[0].pitch;
+      let mpi = 0;
+      if (line.midiPitches.length > 1) {
+        let i;
+        for (i in line.midiPitches) {
+          const {pitch} = line.midiPitches[i];
+          if (this.instrument.isPlayable({pitchIndex: pitch})) {
+            mpi = i;
+            break;
+          }
+        }
+      }
+      const pitchIndex = line.midiPitches[mpi].pitch;
       const noteName = this.abcjs.synth.pitchToNoteName[pitchIndex];
       const {duration} = line;
       const percentage = _.round((durationReached * 1000 / totalDuration), 5);
@@ -1022,6 +1139,8 @@ ABCPlayer.prototype.stop = function(args = {}) {
   this.synthControl?.stop?.();
   if (args.changeSong) {
     this.instrumentReload({
+      isFirstGroupPlugged: false,
+      isSecondGroupPlugged: false,
       skipUpdate: true,
     });
     this.transposition = 0;
@@ -1110,32 +1229,20 @@ ABCPlayer.prototype.tempoDown = function(by = 1) {
   }
 };
 
+//Both wrap around the list of tunings. (tuningDown used to pass an out-of-range
+//index at the last tuning, which left the instrument's index and pitch range stale.)
 ABCPlayer.prototype.tuningDown = function() {
   if (this.isSettingTune()) return;
-  const { tuningKey, possibleTunings } = this.instrument;
+  const { possibleTunings } = this.instrument;
   const currentIndex = this.getCurrentTuningIndex();
-  let nextIndex;
-  if (currentIndex >= possibleTunings.length) {
-    nextIndex = 0;
-  }
-  else if (currentIndex === 0 || currentIndex) {
-    nextIndex = currentIndex + 1;
-  }
-  this._updateTuning(nextIndex, {from: currentIndex});
+  this._updateTuning((currentIndex + 1) % possibleTunings.length, {from: currentIndex});
 };
 
 ABCPlayer.prototype.tuningUp = function() {
   if (this.isSettingTune()) return;
-  const { tuningKey, possibleTunings } = this.instrument;
+  const { possibleTunings } = this.instrument;
   const currentIndex = this.getCurrentTuningIndex();
-  let nextIndex;
-  if (currentIndex <= 0) {
-    nextIndex = possibleTunings.length - 1;
-  }
-  else if (currentIndex) {
-    nextIndex = currentIndex - 1;
-  }
-  this._updateTuning(nextIndex, {from: currentIndex});
+  this._updateTuning((currentIndex - 1 + possibleTunings.length) % possibleTunings.length, {from: currentIndex});
 };
 
 ABCPlayer.prototype.getCurrentTuningIndex = function() {
@@ -1157,9 +1264,20 @@ ABCPlayer.prototype._updateTuning = function updateTuning(tuningKeyIndex = 0, {f
     },
     onSuccess: () => {
       debug(`Updated the tuning to ${tuningKeyIndex}`);
-      if ((tuningKeyIndex % possibleTunings.length) === 0) {
+      if (!this.hasPluggableGroups()) {
+        this.domBinding.firstGroup?.hide();
+        this.domBinding.secondGroup?.hide();
+      }
+      else if ((tuningKeyIndex % possibleTunings.length) === 0) {
+        this.domBinding.secondGroup?.hide();
+
+        //@TODO get plugged holes working
+        this.domBinding.firstGroup?.show();
       }
       else {
+        //@TODO get plugged holes working
+        this.domBinding.firstGroup?.hide();
+        this.domBinding.secondGroup?.hide();
       }
       if (isNumber(tuningKeyIndex) && tuningKeyIndex === this.currentSong?.original?.tuning) {
         delete this.onUnsetClientParamTuning;
@@ -1195,6 +1313,20 @@ ABCPlayer.prototype.unsetUrlTuning = function() {
   this.domBinding.unsetUrlTuning.hide();
   this.updateState();
   delete this.onUnsetClientParamTuning;
+};
+
+ABCPlayer.prototype.firstGroup = function() {
+  if (!this.hasPluggableGroups()) return;
+  this.instrumentReload({
+    isFirstGroupPlugged: !this.instrument.isFirstGroupPlugged
+  });
+};
+
+ABCPlayer.prototype.secondGroup = function() {
+  if (!this.hasPluggableGroups()) return;
+  this.instrumentReload({
+    isSecondGroupPlugged: !this.instrument.isSecondGroupPlugged
+  });
 };
 
 ABCPlayer.prototype.updateControlStats = function updateControlStats() {
@@ -1316,32 +1448,71 @@ const fadeEffect = ({fadeIn} = {}) => {
 };
 
 ABCPlayer.prototype.settingTuneStart = function settingTuneStart(tuneIndex) {
-  this.tuneSetStart++;
-  this.tuneSetCalled++;
-  debug("SETTUNE START", this.tuneSetCalled);
   this.isSettingTuneByIndex = tuneIndex;
+  if (this.haltSetTuneEnabled) {
+    this.tuneSetStart++;
+    this.tuneSetCalled++;
+    debug("SETTUNE START", this.tuneSetCalled);
+  }
   fadeEffect({fadeIn: true});
 };
 
 ABCPlayer.prototype.settingTuneFinish = function settingTuneFinish() {
-  this.tuneSetFinish++;
-  debug("SETTUNE FINISH", this.tuneSetCalled);
   this.isSettingTuneByIndex = undefined;
+  if (this.haltSetTuneEnabled) {
+    this.tuneSetFinish++;
+    debug("SETTUNE FINISH", this.tuneSetCalled);
+  }
   if (!this.isEnabled.disableDurationalMargins) this.enableDurationalMargins();
   fadeEffect();
 };
 
 ABCPlayer.prototype.isSettingTune = function isSettingTune() {
-  return this.currentTuneIndex && this.isSettingTuneByIndex === this.currentTuneIndex;
+  return !!this.currentTuneIndex && this.isSettingTuneByIndex === this.currentTuneIndex;
 };
 
-ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOptions, currentSong, isSameSong, calledFrom = null}) {
+ABCPlayer.prototype.setTune = function setTune({
+    userAction, //boolean: triggered by user action
+    onSuccess, //function: callback called upon success
+    abcOptions,
+    currentSong,
+    isSameSong, //boolean: used to check against reloading
+    calledFrom = null//string: description of the calling function
+  }) {
   return new Promise((resolve, reject) => {
+    let onSuccessDefinition = null;
+    if (onSuccess) {
+      onSuccessDefinition = onSuccess.toString();
+    }
+    const toHash = {
+      onSuccessDefinition,
+      userAction,
+      abcOptions,
+      currentSong: _.omit(currentSong, "playerInstance"),
+      isSameSong,
+      calledFrom
+    };
+    const hash = objectHash(toHash);
+    this.tuneSetterFilo.push(hash);
+    if (this.tuneSetterFilo.length == 3) {
+      if (_.uniq(this.tuneSetterFilo).length == 1) {
+        debug("HASH FILO REACHED", this.tuneSetterFilo, toHash);
+        this.tuneSetterFilo = [];
+        return resolve();
+      }
+
+        this.tuneSetterFilo.shift();
+    }
     this.settingTuneStart(this.currentTuneIndex);
-    if (this.shouldHaltSetTune) {
+    if (this.haltSetTuneEnabled && this.shouldHaltSetTune) {
       this.settingTuneFinish();
       return resolve();
     }
+    //else if(this.tuneSetStart > this.tuneSetFinish + 1) {
+      //debug("TUNE SET OUT OF COUNT", this.tuneSetStart, this.tuneSetFinish);
+      //this.settingTuneFinish();
+      //return resolve();
+    //}
     if (!currentSong) {
       this.currentSong = this.songs.loadSong({songIndex: this.currentTuneIndex});
     }
@@ -1349,7 +1520,7 @@ ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOption
       this.currentSong = currentSong;
     }
 
-    const { tempo, transposition, tuning } = this.currentSong;
+    const { tempo, transposition, tuning, fgp, sgp } = this.currentSong;
 
     function prepareOnSuccess(setEm) {
       if (onSuccess && _.isFunction(onSuccess)) {
@@ -1368,8 +1539,14 @@ ABCPlayer.prototype.setTune = function setTune({userAction, onSuccess, abcOption
 
     if (!isSameSong) {
       this.noteScroller?.setScrollerXPos({xpos: 0});
-      const { tempo, transposition, tuning } = this.currentSong;
+      const { tempo, transposition, tuning, fgp, sgp } = this.currentSong;
       //the shouldSetTune flag ensures that it will not call setTune, were already here!
+      if (isNumber(fgp) && !!fgp !== this.instrumentOptions.isFirstGroupPlugged) {
+        this.firstGroup();
+      }
+      if (isNumber(sgp) && !!sgp !== this.instrumentOptions.isSecondGroupPlugged) {
+        this.secondGroup();
+      }
       if (tempo) {
         this.setTempo(tempo, {shouldSetTune: false});
       }
@@ -1431,9 +1608,9 @@ midiButton;
         callEvery(onSuccess, {callbackArgs: this});
       });
     };
-    //only reuse if the tuning chnaged
+    //only reuse if the tuning changed
     if (shouldReuseInstances(calledFrom) && this.midiBuffer) {
-      debug(`resuing midiBuffer instance`);
+      debug(`reusing midiBuffer instance`);
       this._setTune({...tuneArgs, resolve, reject});
     }
     else {
@@ -1445,9 +1622,14 @@ midiButton;
   });
 };
 
+//a tuning change plays the same notes, so the rendered tune and the midi buffer can be kept
+function shouldReuseInstances(calledFrom, from = ["tuning"]) {
+  return from.includes(calledFrom);
+}
+
 ABCPlayer.prototype._setTune = function _setTune({calledFrom, userAction, onSuccess, onError, resolve, reject} = {}) {
   this.settingTuneStart(this.currentTuneIndex);
-  if (this.shouldHaltSetTune) {
+  if (this.haltSetTuneEnabled && this.shouldHaltSetTune) {
     this.settingTuneFinish();
     return resolve();
   }
@@ -1464,12 +1646,14 @@ onFinish: (result) => {
         playablePitches: this.currentSong.getDistinctPitches(),
         compatibleNotes: this.instrument?.getCompatibleNotes({abcSong: this.currentSong}),
         compatiblePitches,
-        pitchReached: {
-          min: _.min(compatiblePitches.compatible),
-          max: _.max(compatiblePitches.compatible),
-        }
       };
       this.domBinding.compatibility.dataset.tooltip = `Playable: ${this.currentSong.compatibility.compatibleNotes?.compatible.join(" ")} -  Unplayable: ${this.currentSong.compatibility.compatibleNotes?.unplayable.join(" ")} - Incompatible: ${this.currentSong.compatibility.compatibleNotes?.incompatible.join(" ")}`;
+      if (this.currentSong.compatibility.compatibleNotes?.incompatible.length > 0) {
+        domAddClass({el: this.domBinding.compatibility, className: "comp-incompatible"});
+      }
+      else {
+        domRemClass({el: this.domBinding.compatibility, className: "comp-incompatible"});
+      }
       debug("setTune 2:", this.currentSong);
       onSuccess && onSuccess({response});
       resolve?.({response, playerInstance: this});
@@ -1484,6 +1668,18 @@ onFinish: (result) => {
   });
 };
 
+ABCPlayer.prototype.tooltipify = function tooltipify({el = "[data-tooltip]", wait = 0} = {}) {
+  !this.options.isMobileBuild && setTimeout(() => {
+    this.ioc.tippy(el, {
+      onShow(instance) {
+        const tooltip = _.get(instance, "reference.dataset.tooltip");
+        tooltip && instance.setContent(tooltip);
+        return !!tooltip;
+      }
+    });
+  }, wait);
+};
+
 ABCPlayer.prototype.setNoteScroller = function setNoteScoller({calledFrom}) {
   return new Promise((resolve, reject) => {
     if (!["tempo"].includes(calledFrom)) {
@@ -1496,6 +1692,7 @@ ABCPlayer.prototype.setNoteScroller = function setNoteScoller({calledFrom}) {
             debug("clear onFinish");
             this.noteScrollerAddItems({
               onFinish: (noteScrollerInit) => {
+                this.tooltipify({el: 'section[data-tooltip]'});
                 resolve(noteScrollerInit);
               }
             });
@@ -1513,10 +1710,6 @@ ABCPlayer.prototype.setNoteScroller = function setNoteScoller({calledFrom}) {
     }
   });
 };
-
-function shouldReuseInstances(calledFrom, from = ["tuning"]) {
-  return from.includes(calledFrom);
-}
 
 ABCPlayer.prototype.createMidiBuffer = function createMidiBuffer() {
   this.audioParams.visualObj.formatting.bagpipes = true;
@@ -1538,8 +1731,7 @@ function scrollingNoteItemIterator({section, item}) {
   if (!pitchIndex) return;
   const dur = _.ceil(duration * 100);
   const durr = _.ceil(duration, 4);
-  if (((pitchIndex < _.get(this.currentSong, "compatibility.pitchReached.min") && pitchIndex < this.instrument.getLowestPlayablePitch())
-  || (pitchIndex > _.get(this.currentSong, "compatibility.pitchReached.max") && pitchIndex > this.instrument.getHighestPlayablePitch()))) {
+  if (!this.instrument.isPlayable({pitchIndex})) {
     section.classList.add(`unplayable_note`);
     section.classList.add(`exceeds_pitch_range`);
     section.classList.add(`exceeded-pitch-${pitchIndex}`);
@@ -1547,6 +1739,10 @@ function scrollingNoteItemIterator({section, item}) {
   }
   else if (_.get(this.currentSong, "compatibility.compatiblePitches.incompatible")?.includes?.(pitchIndex)) {
     section.classList.add(`unplayable_pitch-${pitchIndex}`);
+    const peno = this.instrument.getPeno({pitchIndex});
+    if (peno) {
+      section.setAttribute("data-tooltip", peno.description);
+    }
     section.classList.add(`unplayable_note`);
     section.classList.add(`incompatible_pitch`);
     section.innerHTML = `<h4>${noteName}</h4>`;
@@ -1554,6 +1750,10 @@ function scrollingNoteItemIterator({section, item}) {
   else {
     section.classList.add(`playable_pitch-${pitchIndex}`);
     section.classList.add(`playable_duration-${dur}`);
+    const peno = this.instrument.getPeno({pitchIndex});
+    if (peno) {
+      section.setAttribute("data-tooltip", peno.description);
+    }
     if (this.playerOptions.showPlayableNoteNamesInScroller) {
       section.innerHTML = `<h4>${noteName}</h4><div></div>`;
     }
@@ -1578,11 +1778,17 @@ ABCPlayer.prototype.noteScrollerItemOnClick = function noteScrollerItemOnClick(e
     const target = this.getNoteScrollerItem({currentNoteIndex});
     e = {target};
   }
-  if (!e) return;
-  if (e.target.localName !== "section") {
-    e = {target: e.target.querySelector("section")};
+  if (!e?.target) return;
+  //a click can land on the section itself, on its note name / diagram, or on the
+  //pnWrapper div around it; resolve each to the note's section
+  const section = e.target.closest?.("section[data-ensindex]") || e.target.querySelector?.("section[data-ensindex]");
+  if (!section) return;
+  e = {target: section};
+  //a click has no currentNoteIndex of its own; the section knows which note it is
+  if (!isNumber(currentNoteIndex)) {
+    const ensIndex = parseInt(section.dataset.ensindex, 10);
+    if (isNumber(ensIndex)) currentNoteIndex = ensIndex;
   }
-  if (!e) return;
   this.assessState({currentNoteIndex});
   const noteTimingIndex = _.get(e, "target.dataset.notetimingindex");
   const percentage = _.get(e, "target.dataset.percentage", 0);
@@ -1600,7 +1806,7 @@ ABCPlayer.prototype.noteScrollerItemOnClick = function noteScrollerItemOnClick(e
 
 ABCPlayer.prototype.noteScrollerAddItems = function noteScrollerAddItems({onFinish} = {}) {
   this.noteScroller && this.noteScroller.addItems({
-    lastEl: `<section style="display: none" class="lastItem"><section>`,
+    lastEl: `<section style="display: none" class="lastItem"></section>`,
     items: this.currentSong.entireNoteSequence,
     itemIterator: scrollingNoteItemIterator.bind(this),
     onFinish: () => {

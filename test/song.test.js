@@ -1,7 +1,7 @@
 import ABCSong from "../src/js/song";
 
 // Build a song from ABC lines; `extra` is merged into the ABCSong constructor argument.
-const TUNINGS = ["E/A", "D/G", "C/F"];//the sackpipa's; a song gets its tunings from the instrument
+const TUNINGS = ["E/A", "D/G", "C/F"];//the tagelharpa's; a song gets its tunings from the instrument
 const song = (lines, extra = {}) => new ABCSong({ abc: lines.join("\n"), possibleTunings: TUNINGS, ...extra });
 const linesOf = (s) => s.abc.split("\n");
 const startingWith = (s, prefix) => linesOf(s).filter((l) => l.startsWith(prefix));
