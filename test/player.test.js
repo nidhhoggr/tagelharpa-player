@@ -560,3 +560,63 @@ describe("setTune", () => {
     });
   });
 });
+
+describe("the play button", () => {
+  function buttonPlayer() {
+    const player = makePlayer();
+    const names = new Set();
+    player.domBinding = {
+      start: {
+        dataset: { tooltip: "Play" },
+        classList: {
+          contains: (n) => names.has(n),
+          toggle: jest.fn((n, on) => (on ? names.add(n) : names.delete(n))),
+        },
+      },
+    };
+    return player;
+  }
+  const running = (isRunning) => ({ timer: { isRunning } });
+
+  test("isPlaying follows the synth timer", () => {
+    const player = makePlayer();
+    expect(player.isPlaying()).toBe(false);
+    player.synthControl = running(true);
+    expect(player.isPlaying()).toBe(true);
+    player.synthControl = running(false);
+    expect(player.isPlaying()).toBe(false);
+    player.synthControl = {};
+    expect(player.isPlaying()).toBe(false);
+  });
+
+  test("shows pause while playing, and play again once paused", () => {
+    const player = buttonPlayer();
+    const { start } = player.domBinding;
+    player.synthControl = running(true);
+    player.updatePlayButton();
+    expect(start.classList.contains("playing")).toBe(true);
+    expect(start.dataset.tooltip).toBe("Pause");
+    player.synthControl = running(false);
+    player.updatePlayButton();
+    expect(start.classList.contains("playing")).toBe(false);
+    expect(start.dataset.tooltip).toBe("Play");
+  });
+
+  test("only touches the button when the state changed", () => {
+    const player = buttonPlayer();
+    player.synthControl = running(true);
+    player.updatePlayButton();
+    player.updatePlayButton();
+    player.updatePlayButton();
+    expect(player.domBinding.start.classList.toggle).toHaveBeenCalledTimes(1);
+  });
+
+  test("does nothing without a play button, or before there is a synth", () => {
+    const player = makePlayer();
+    player.domBinding = {};
+    expect(() => player.updatePlayButton()).not.toThrow();
+    const withButton = buttonPlayer();
+    withButton.updatePlayButton();
+    expect(withButton.domBinding.start.classList.toggle).not.toHaveBeenCalled();
+  });
+});

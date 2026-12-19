@@ -710,6 +710,9 @@ ABCPlayer.prototype.load = function() {
     });
     document.onkeydown = (evt) => this.onKeyDown(evt || window.event);
 
+    //a tune can also end, or be stopped or replaced, without the button being pressed
+    setInterval(() => this.updatePlayButton(), PLAY_BUTTON_REFRESH_MS);
+
     resolve({player: this});
   });
 };
@@ -1055,6 +1058,22 @@ ABCPlayer.prototype.setCurrentSongNoteSequence = function({visualObj, onFinish})
   });
 };
 
+//the play button shows pause while a tune is playing (see span.start.playing in app.scss)
+const PLAY_BUTTON_REFRESH_MS = 250;
+
+ABCPlayer.prototype.isPlaying = function isPlaying() {
+  return !!this.synthControl?.timer?.isRunning;
+};
+
+ABCPlayer.prototype.updatePlayButton = function updatePlayButton() {
+  const button = this.domBinding?.start;
+  if (!button) return;
+  const playing = this.isPlaying();
+  if (button.classList.contains("playing") === playing) return;
+  button.classList.toggle("playing", playing);
+  button.dataset.tooltip = playing ? "Pause" : "Play";
+};
+
 ABCPlayer.prototype.start = function() {
   if (this.isSettingTune()) return;
   if (!dQ("section.lastItem")) {
@@ -1070,7 +1089,8 @@ ABCPlayer.prototype.start = function() {
     }, 2000);
   }
   else if (this.synthControl) {
-      this.synthControl.play();
+      //the timer starts or pauses once the audio context resumes
+      Promise.resolve(this.synthControl.play()).then(() => this.updatePlayButton());
       if (this.onStartCbQueue.length) {
         this.synthControl?.pause();
         _.each(this.onStartCbQueue, (cq, i) => {
