@@ -18,7 +18,8 @@ function CustomSelect(options) {
       selectOpgroups = elem.getElementsByTagName('optgroup'),
       selectOptions = elem.options,
       optionsLength = selectOptions.length,
-      index = 0;
+      index = 0,
+      silent = false;
 
     const { onChange, onOpen, onClose, onFinish } = options;
 
@@ -114,10 +115,12 @@ function CustomSelect(options) {
       if (t.tagName === 'LI') {
         selectContainer.querySelector('.' + titleClass).innerText = t.innerText;
         elem.options.selectedIndex = t.getAttribute('data-index');
-        onChange?.(elem.options.selectedIndex);
-        //trigger 'change' event
-        var evt = new CustomEvent('change');
-        elem.dispatchEvent(evt);
+        if (!silent) {
+          onChange?.(elem.options.selectedIndex);
+          //trigger 'change' event
+          var evt = new CustomEvent('change');
+          elem.dispatchEvent(evt);
+        }
 
         // highlight the selected
         for (var i = 0; i < optionsLength; i++) {
@@ -135,7 +138,16 @@ function CustomSelect(options) {
       open,
       isOpen,
       getSelectedIndex: () => (parseInt(document.querySelector(".js-Dropdown-list li.is-selected")?.dataset?.index, 10)),
-      selectByIndex: (index) => (document.querySelector(`.js-Dropdown-list li[data-index="${index}"]`)?.click())
+      //silent: only move the selection, without telling the owner (onChange) that it changed
+      selectByIndex: (index, { silent: quiet = false } = {}) => {
+        silent = quiet;
+        try {
+          document.querySelector(`.js-Dropdown-list li[data-index="${index}"]`)?.click();
+        }
+        finally {
+          silent = false;
+        }
+      }
     };
 
     /**

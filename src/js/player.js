@@ -1178,7 +1178,8 @@ ABCPlayer.prototype.changeSong = function(args) {
   this.unsetUrlTempo();
   this.unsetUrlTuning();
   this.stop({changeSong: true, ...args});
-  this.songSelector.selectByIndex(this.currentTuneIndex);
+  //only reflect the song in the dropdown: its onChange would call changeSong again
+  this.songSelector.selectByIndex(this.currentTuneIndex, {silent: true});
   this.onChangeSong();
   //in case we do no refresh, unset these functions set by clientparam eveluation
 };

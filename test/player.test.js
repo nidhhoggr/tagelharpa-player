@@ -1,6 +1,8 @@
 import makePlayer from "./support/makePlayer";
 import Instrument from "../src/js/instruments/tagelharpa";
 import FakeInstrument from "./support/fakeInstrument";
+import CustomSelect from "../src/js/vanilla-js-dropdown";
+import { FakeElement, installFakeDom } from "./support/fakeDom";
 import { instrument as instrumentConfig } from "../src/js/config/base";
 
 // _updateTuning does the real work (re-renders the tune); stand in for it with what matters
@@ -451,5 +453,91 @@ describe("a player with a different instrument", () => {
     player.tuningDown();
     player.tuningUp();
     expect(player._updateTuning.mock.calls.map(([index]) => index)).toEqual([0, 0]);
+  });
+});
+
+describe("changeSong", () => {
+  function songPlayer() {
+    const player = makePlayer();
+    player.synthControl = { stop: jest.fn() };
+    player.unsetUrlTransposition = jest.fn();
+    player.unsetUrlTempo = jest.fn();
+    player.unsetUrlTuning = jest.fn();
+    player.onChangeSong = jest.fn();
+    player.stop = jest.fn();
+    return player;
+  }
+
+  test("only reflects the song in the dropdown, silently", () => {
+    const player = songPlayer();
+    player.songSelector = { selectByIndex: jest.fn() };
+    player.currentTuneIndex = 7;
+    player.changeSong({ currentTuneIndex: 7 });
+    expect(player.songSelector.selectByIndex).toHaveBeenCalledWith(7, { silent: true });
+  });
+
+  test("a selector that reports changes does not call changeSong again", () => {
+    const player = songPlayer();
+    let depth = 0;
+    //like the dropdown: selecting reports onChange (which calls changeSong) unless silent
+    player.songSelector = {
+      selectByIndex: jest.fn((index, { silent } = {}) => {
+        if (!silent && depth++ < 20) player.changeSong({ currentTuneIndex: index });
+      }),
+    };
+    player.currentTuneIndex = 3;
+    player.changeSong({ currentTuneIndex: 3 });
+    expect(player.stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The real dropdown wired to the real changeSong, the way reloadSongSelector does it. Without
+// the browser's rule that element.click() ignores a nested click on the same element, every
+// song change used to call changeSong again, without end.
+describe("changeSong with the real dropdown", () => {
+  afterEach(() => { FakeElement.clickGuard = true; });
+
+  function wired() {
+    const player = makePlayer();
+    player.synthControl = { stop: jest.fn() };
+    player.unsetUrlTransposition = jest.fn();
+    player.unsetUrlTempo = jest.fn();
+    player.unsetUrlTuning = jest.fn();
+    player.onChangeSong = jest.fn();
+    player.stop = jest.fn();
+    let calls = 0;
+    const realChangeSong = player.changeSong.bind(player);
+    player.changeSong = (args) => {
+      if (++calls > 25) throw new Error("changeSong is recursing");
+      return realChangeSong(args);
+    };
+    const { select } = installFakeDom(["One", "Two", "Three"]);
+    player.songSelector = new CustomSelect({
+      elem: select,
+      onChange: (songIndex) => {
+        player.currentTuneIndex = songIndex;
+        player.changeSong({ currentTuneIndex: songIndex });
+      },
+    });
+    return { player, calls: () => calls };
+  }
+
+  test.each([true, false])("one song change is one changeSong (click guard: %s)", (guard) => {
+    FakeElement.clickGuard = guard;
+    const { player, calls } = wired();
+    player.currentTuneIndex = 2;
+    player.changeSong({ currentTuneIndex: 2 });
+    expect(calls()).toBe(1);
+    expect(player.stop).toHaveBeenCalledTimes(1);
+    expect(player.songSelector.getSelectedIndex()).toBe(2);
+  });
+
+  test.each([true, false])("choosing a song in the dropdown is one changeSong (click guard: %s)", (guard) => {
+    FakeElement.clickGuard = guard;
+    const { player, calls } = wired();
+    player.songSelector.selectByIndex(1);
+    expect(calls()).toBe(1);
+    expect(player.currentTuneIndex).toBe(1);
+    expect(player.songSelector.getSelectedIndex()).toBe(1);
   });
 });
