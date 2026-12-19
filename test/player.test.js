@@ -541,3 +541,22 @@ describe("changeSong with the real dropdown", () => {
     expect(player.songSelector.getSelectedIndex()).toBe(1);
   });
 });
+
+describe("setTune", () => {
+  //setTune used to drop a call when it got the same arguments three times in a row
+  test("does the work every time, however often it is called with the same arguments", () => {
+    const player = makePlayer();
+    player.settingTuneStart = jest.fn();
+    player.settingTuneFinish = jest.fn();
+    player.noteScroller = undefined;
+    const song = { abc: "X:1\nK:C\nC", name: "x", original: {} };
+    const args = { userAction: true, isSameSong: true, currentSong: song, calledFrom: "stop" };
+    const results = [];
+    for (let i = 0; i < 5; i++) {
+      results.push(player.setTune(args).catch(() => {}));
+    }
+    return Promise.all(results).then(() => {
+      expect(player.settingTuneStart).toHaveBeenCalledTimes(5);
+    });
+  });
+});
