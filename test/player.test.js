@@ -1395,11 +1395,11 @@ describe("a player with the tagelharpa", () => {
     expect(player.instrument.pitchRange).toEqual({ min: 55, max: 79, total: 24 });
   });
 
-  test("it has no plugs and no drones", () => {
+  test("it has no plugs, and drones for its strings", () => {
     const player = playerWithTagelharpa();
     expect(player.getPlugs()).toEqual([]);
     expect(player.hasPlugs()).toBe(false);
-    expect(player.hasDrones()).toBe(false);
+    expect(player.hasDrones()).toBe(true); //its open strings
   });
 
   test("fgp and sgp in the URL do nothing", () => {
