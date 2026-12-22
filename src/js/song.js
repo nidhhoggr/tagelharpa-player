@@ -18,6 +18,7 @@ function ABCSong(song) {
   this.abc = song.abc;
   this.transposition = song.transposition || 0;
   this.tuning = song.tuning || 0;//the chnater key index
+  this.hasTuning = false; //whether the song says which tuning it is for (tuning=N in the K: line)
   this.allNotes = [];
   this.entireNoteSequence = [];
   this.playerInstance = song.playerInstance;
@@ -152,6 +153,7 @@ lineWasModified = false;
           this.tuning = tuning;
           this._tuning = this.possibleTunings[tuning];
           this.original.tuning = tuning;
+          this.hasTuning = true;
         }
 
         break;

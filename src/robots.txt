@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://tagelharpa.folktabs.com/sitemap.xml

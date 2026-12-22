@@ -48,6 +48,7 @@ function SynthController() {
 
 	self.setTune = function(visualObj, userAction, audioParams) {
 		self.isLoaded = false;
+		self.pendingSeek = null;
 		self.visualObj = visualObj;
 		if(audioParams) {
       self.options = {
@@ -68,9 +69,46 @@ function SynthController() {
 		if (userAction)
 			return self.go(true);
 		else {
+			// Nothing is made until play: let go of the audio of the previous tune, which is tens of megabytes.
+			if (self.midiBuffer) {
+				self.midiBuffer.stop();
+				self.midiBuffer.audioBuffers = [];
+			}
+			// The timings of the notes are needed without the audio (go makes them, after the audio, in the same way).
+			if (self.visualObj) {
+				var millisecondsPerMeasure = self.visualObj.millisecondsPerMeasure() * 100 / self.warp;
+				self.currentTempo = Math.round(self.visualObj.getBeatsPerMeasure() / millisecondsPerMeasure * 60000);
+				if (self.timer)
+					self.timer.stop();
+				self.timer = null;
+				// Making it sets the timings of the notes on the tune, which the player adds to (the index of each note in
+				// its scroller). Play uses this one, so that the timings are not made again, losing what was added.
+				self.preparedTimer = makeTimer();
+			}
 			return Promise.resolve({status: "no-audio-context"});
 		}
 	};
+
+	function makeTimer() {
+		var subdivisions = 16;
+		if (self.cursorControl &&
+			self.cursorControl.beatSubdivisions !== undefined &&
+			parseInt(self.cursorControl.beatSubdivisions, 10) >= 1 &&
+			parseInt(self.cursorControl.beatSubdivisions, 10) <= 64)
+			subdivisions = parseInt(self.cursorControl.beatSubdivisions, 10);
+
+		// Need to create the TimingCallbacks after the midi is set up so that the midi data is available for the callbacks.
+		return new TimingCallbacks(self.visualObj, {
+			beatCallback: self.beatCallback,
+			eventCallback: self.eventCallback,
+			lineEndCallback: self.lineEndCallback,
+			qpm: self.currentTempo,
+
+			extraMeasuresAtBeginning: self.cursorControl ? self.cursorControl.extraMeasuresAtBeginning : undefined,
+			lineEndAnticipation: self.cursorControl ? self.cursorControl.lineEndAnticipation : undefined,
+			beatSubdivisions: subdivisions,
+		});
+	}
 
 	self.go = function(noResume = false) {
 		if (!self.visualObj) {
@@ -115,24 +153,14 @@ function SynthController() {
 			loadingResponse = response;
       if (self.midiBuffer) return self.midiBuffer.prime();
 		}).then(function () {
-			var subdivisions = 16;
-			if (self.cursorControl &&
-				self.cursorControl.beatSubdivisions !== undefined &&
-				parseInt(self.cursorControl.beatSubdivisions, 10) >= 1 &&
-				parseInt(self.cursorControl.beatSubdivisions, 10) <= 64)
-				subdivisions = parseInt(self.cursorControl.beatSubdivisions, 10);
-
-			// Need to create the TimingCallbacks after priming the midi so that the midi data is available for the callbacks.
-			self.timer = new TimingCallbacks(self.visualObj, {
-				beatCallback: self.beatCallback,
-				eventCallback: self.eventCallback,
-				lineEndCallback: self.lineEndCallback,
-				qpm: self.currentTempo,
-
-				extraMeasuresAtBeginning: self.cursorControl ? self.cursorControl.extraMeasuresAtBeginning : undefined,
-				lineEndAnticipation: self.cursorControl ? self.cursorControl.lineEndAnticipation : undefined,
-				beatSubdivisions: subdivisions,
-			});
+			self.timer = self.preparedTimer && self.preparedTimer.qpm === self.currentTempo ? self.preparedTimer : makeTimer();
+			self.preparedTimer = null;
+			if (self.pendingSeek !== undefined && self.pendingSeek !== null) {
+				var seekTo = self.pendingSeek;
+				self.pendingSeek = null;
+				self.timer.setProgress(seekTo);
+				self.midiBuffer.seek(seekTo);
+			}
 			if (self.cursorControl && self.cursorControl.onReady && typeof self.cursorControl.onReady  === 'function')
 				self.cursorControl.onReady(self);
 			self.isLoaded = true;
@@ -225,6 +253,13 @@ function SynthController() {
 			percent = 0;
 		if (percent > 100)
 			percent = 100;
+		if (!self.isLoaded) {
+			// The audio is made when play is pressed (see setTune): move the position now, and the audio to it then.
+			self.pendingSeek = percent;
+			if (self.preparedTimer)
+				self.preparedTimer.setProgress(percent);
+			return;
+		}
 		self.timer.setProgress(percent);
 		self.midiBuffer.seek(percent);
 	};

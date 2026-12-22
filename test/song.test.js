@@ -1,7 +1,7 @@
 import ABCSong from "../src/js/song";
 
 // Build a song from ABC lines; `extra` is merged into the ABCSong constructor argument.
-const TUNINGS = ["E/A", "D/G", "C/F"];//the tagelharpa's; a song gets its tunings from the instrument
+const TUNINGS = ["E/A", "D/G", "C/F"];//the sackpipa's; a song gets its tunings from the instrument
 const song = (lines, extra = {}) => new ABCSong({ abc: lines.join("\n"), possibleTunings: TUNINGS, ...extra });
 const linesOf = (s) => s.abc.split("\n");
 const startingWith = (s, prefix) => linesOf(s).filter((l) => l.startsWith(prefix));
@@ -21,6 +21,14 @@ describe("header parsing", () => {
     const s = song(["X:1", "T:t", 'Q:"BPM=90"', "K:C", "|C|"]);
     expect(s.tempo).toBe(90);
     expect(s.original.tempo).toBe(90);
+  });
+
+  test("knows whether the song says which tuning it is for", () => {
+    expect(song(["X:1", "T:t", "K:Am fgp=1 tuning=1", "|C|"]).hasTuning).toBe(true);
+    expect(song(["X:1", "T:t", "K:Am fgp=1 tuning=0", "|C|"]).hasTuning).toBe(true);
+    expect(song(["X:1", "T:t", "K:Am fgp=1", "|C|"]).hasTuning).toBe(false);
+    //an index that the instrument has no tuning for is ignored
+    expect(song(["X:1", "T:t", "K:Am tuning=9", "|C|"]).hasTuning).toBe(false);
   });
 
   test("reads fgp, sgp and tuning from the K: line", () => {

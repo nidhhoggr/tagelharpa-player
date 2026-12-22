@@ -84,13 +84,17 @@ main {
   text-align: center;
   padding: 10px;
   max-width: 770px;
-  min-width: 420px;
   margin: 0 auto;
+
+  //The row of notes is tens of thousands of pixels wide. A phone zooms its layout out to fit the width of the page,
+  //which leaves nothing to scroll up and down, unless that width is not counted.
+  @supports (overflow: clip) {
+    overflow-x: clip;
+  }
 
   &.pageView {
     max-width: 2000px;
     width: 80%;
-    min-width: 500px;
     .scrollingNotesWrapper {
       display: inline;
       & > section {
@@ -152,10 +156,14 @@ address {
   font-weight: bold;
   font-size: 0px !important;
   display: none;
-  height: 30px;
-  width: 30px;
+  position: absolute; //out of the flow, so showing it does not change the width of its section and the page does not jump
+  top: -10px; //above the value and inside its section, clear of the arrows of the next one
+  right: 2px;
+  z-index: 1;
+  height: 20px;
+  width: 20px;
   cursor: pointer;
-  background: url("../images/content/delete.svg") no-repeat;
+  background: url("../images/content/delete.svg") no-repeat center / contain;
 }
 
 .abcjs-inline-audio {
@@ -166,9 +174,7 @@ main.mobile {
   .playercontrols {
     margin: 0px;
     padding: 0px;
-    justify-content: left;
-    position: relative;
-    left: -35px;
+    justify-content: center; //the controls are scaled (see player.js), around their middle, so they stay centered
   }
 }
 
@@ -180,19 +186,51 @@ select {
   padding-top: 5px;
 }
 
+@keyframes start-loading {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .playercontrols {
+  //above the notes below it: it can be scaled on a phone (a transform), which makes it a layer of its own, and
+  //the list of the tunes opens over the notes
+  position: relative;
+  z-index: 10;
   display: flex;
-  justify-content: space-evenly;
-  align-items: center;
+  flex-wrap: wrap; //a control that does not fit moves to the next row
+  row-gap: 8px;
+  column-gap: 3px;
+  justify-content: center;
+  align-items: flex-start; //every control's title is at the top of its row
   //background-color: #fff0f0;
   margin: 0 0 10px;
-  padding: 15px;
+  padding: 15px 0;
   max-width: 770px;
-  margin: 0px auto;
+  margin: 0 -10px; //into the padding of main, so that the groups fit in one row
+
+  //each control is a group of its own, tinted so that neighbouring groups do not run into each other
+  .songControls,
+  .controlGroup > div {
+    background: rgba(37, 122, 174, 0.08);
+    border-radius: 8px;
+    padding: 4px 3px 6px;
+  }
+
+  //The controls move to the next row a group at a time, so that a row never holds a single stray control:
+  //the transposition, tempo and chanter go together, and so do the plugs and drones
+  .controlGroup {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 8px;
+    column-gap: 3px;
+    justify-content: center;
+    align-items: flex-start;
+  }
 
   span.title {
     color: #2a5b80;
-    font-size: 20px;
+    font-size: 18px;
     min-height: 33px;
     display: inline-block;
     white-space: nowrap;
@@ -211,11 +249,70 @@ select {
   }
 
   .songControls {
-    min-width: 200px;      
-    .buttons {}
-    span.currentBeat {
+    min-width: 280px;
+    .controls:first-child .buttons {
+      display: flex; //no line box above the round buttons, so they line up with the other titles
+      align-items: flex-start;
+      gap: 14px;
+    }
+    .beatAndKey {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      min-height: 28px;
+    }
+    span.currentBeat,
+    span.timeSignature {
       display: block;
       text-align: left;
+      min-height: 24px;
+      line-height: 24px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      .fraction {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: stretch;
+        text-align: center;
+        font-size: 13px;
+        line-height: 12px;
+        .numerator {
+          text-align: center;
+          border-bottom: 1px solid currentColor;
+          padding: 0 2px 1px;
+        }
+        .denominator {
+          padding: 1px 2px 0;
+        }
+      }
+    }
+    span.currentBeat {
+      min-width: 75px; //reserved, so the page does not jump as the beat changes
+    }
+    //the key signature sits next to the beat
+    .keySigControls {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      span.title {
+        font-size: 14px;
+        min-height: 0;
+      }
+      .controls {
+        display: block;
+      }
+      .buttons {
+        display: none; //not available yet, and they would make this row tall
+      }
+      span.currentKeySig {
+        font-size: 18px;
+        font-weight: bold;
+        padding-top: 0;
+      }
     }
     span.currentSong {
       padding-top: 10px;
@@ -226,6 +323,7 @@ select {
   }
   .controls {
     display: flex;
+    position: relative; //anchor for the removal indicators
     justify-content: space-evenly;
 
 
@@ -265,9 +363,37 @@ select {
       }
     }
     span.start {
+      position: relative;
       background: url("../images/content/player/play.svg") no-repeat;
+      //the audio of the tune is being made (see ABCPlayer.start): a ring turns around the button until it plays
+      &.loading::after {
+        content: "";
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        bottom: -6px;
+        left: -6px;
+        box-sizing: border-box;
+        border: 4px solid rgba(37, 122, 174, 0.25);
+        border-top-color: #257aae;
+        border-radius: 50%;
+        animation: start-loading 0.9s linear infinite;
+        pointer-events: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        &.loading::after {
+          animation-duration: 3s;
+        }
+      }
       &:hover {
         background-image: url("../images/content/player/play-active.svg");
+      }
+      //while a tune is playing the button pauses it, so it shows pause
+      &.playing {
+        background-image: url("../images/content/player/pause.svg");
+        &:hover {
+          background-image: url("../images/content/player/pause-active.svg");
+        }
       }
     }
 
@@ -341,11 +467,14 @@ select {
     span.editSong {
       background: url("../images/content/player/edit.svg") no-repeat;
     }
+    span.comp-incompatible {
+      background-color: rgb(255 0 0 / 33%);
+    }
   }
 
   .transposition {
     span.currentTransposition {
-      font-size: 64px;
+      font-size: 36px;
       text-align: right;
     }
     .buttons {
@@ -355,8 +484,13 @@ select {
 
   .tempo {
     span.currentTempo {
-      font-size: 64px;
+      font-size: 36px;
       text-align: right;
+      display: inline-block;
+      min-width: 3ch; //room for three digits, so 99 to 100 does not change the width
+      cursor: ns-resize;
+      touch-action: none; //dragging the number must not scroll the page
+      user-select: none;
     }
     .buttons {
       @include button-column;
@@ -365,7 +499,7 @@ select {
 
   .tuningControls {
     span.currentTuning {
-      font-size: 64px;
+      font-size: 36px;
       text-align: right;
     }
     .buttons {
@@ -373,9 +507,88 @@ select {
     }
   }
 
+  //the plugs of the chanter, for the instruments that have them
+  .plugControls {
+    .holes {
+      //stacked like the scallops: the first plug is the bottom one, so it goes at the bottom
+      display: flex;
+      flex-direction: column-reverse;
+      gap: 6px;
+      padding: 4px 6px 0;
+      span {
+        background: url("../images/content/holes.svg") no-repeat;
+        width: 20px;
+        height: 20px;
+        transform: scaleX(-1); //mirrored: the holes slant up to the right, the bottom one (red when plugged) at the left
+        &:hover {
+          background-image: url("../images/content/holes-filled.svg");
+        }
+      }
+      span.plugged {
+        background: url("../images/content/holes-filled.svg") no-repeat;
+        &:hover {
+          background-image: url("../images/content/holes.svg");
+        }
+      }
+    }
+  }
+
+  .droneControls {
+    &.hidden, .hidden {
+      display: none;
+    }
+    .buttons {
+      @include button-column;
+    }
+    .droneNotes {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 0 4px;
+    }
+    span.currentExtraDrone.muted {
+      opacity: 0.35;
+    }
+    span.currentDroneTranspose,
+    span.currentExtraDrone {
+      font-size: 32px;
+      width: 90px; //fits the widest pair of notes (e.g. Db/Gb), so the controls do not move when the drones are transposed
+      text-align: center;
+      white-space: nowrap;
+    }
+    span.currentExtraDrone {
+      width: 56px; //one note name (e.g. Db), where the drones' label has two
+    }
+    .droneToggles {
+      display: flex;
+      gap: 3px;
+      span {
+        cursor: pointer;
+        font-size: 12px;
+        line-height: 16px;
+        text-align: center;
+        min-width: 18px;
+        padding: 0 3px;
+        color: #257aae;
+        border: 1px solid currentColor;
+        border-radius: 8px;
+        &:hover {
+          color: #80cfff;
+        }
+        &.off {
+          opacity: 0.3;
+        }
+        &.active {
+          color: #fff;
+          background: #257aae;
+        }
+      }
+    }
+  }
+
   .keySigControls {
     span.currentKeySig {
-      font-size: 45px;
+      font-size: 36px;
       text-align: right;
       padding-top: 10px;
     }
@@ -394,8 +607,13 @@ select {
   display: flex;
   justify-content: space-evenly;
 
+  //narrower than this, the note diagram goes below the music instead of beside it
+  @media (max-width: 449px) {
+    flex-direction: column;
+    align-items: center;
+  }
+
   .playercontainer {
-    min-height: 600px;
     min-width: 75%;
     padding: 15px;
   }
@@ -439,19 +657,26 @@ span.transposeDown,
 span.tempoDown,
 span.tuningDown,
 span.keySigDown,
+span.droneDown,
+span.extraDroneDown,
 span.transposeUp,
 span.tempoUp,
 span.tuningUp,
-span.keySigUp {
-  width: 32px;
-  height: 38px;
+span.keySigUp,
+span.droneUp,
+span.extraDroneUp {
+  width: 24px;
+  height: 29px;
+  background-size: contain !important;
   font-size: 0 !important;
 }
 
 span.transposeDown,
 span.tempoDown,
 span.tuningDown,
-span.keySigDown {
+span.keySigDown,
+span.droneDown,
+span.extraDroneDown {
   background: url("../images/content/up-arrow.svg") no-repeat;
   &:hover {
     background-image: url("../images/content/up-arrow-active.svg");
@@ -462,10 +687,309 @@ span.keySigDown {
 span.transposeUp,
 span.tempoUp,
 span.tuningUp,
-span.keySigUp {
+span.keySigUp,
+span.droneUp,
+span.extraDroneUp {
   background: url("../images/content/up-arrow.svg") no-repeat;
   &:hover {
     background-image: url("../images/content/up-arrow-active.svg");
+  }
+}
+
+.playable_tuning-ea {
+  @mixin playable-note {
+    background-image: url("../images/content/chanter-one.png");
+    color: #000;
+  }
+
+  @mixin playable-note-alt {
+    background-image: url("../images/content/chanter-one-alt.png");
+    color: #000;
+  }
+
+  @mixin semi-playable-note-alt {
+    background-color: #ffefc2 !important;
+    background-blend-mode: darken;
+  }
+
+  background-image: none;
+  background-repeat: no-repeat;
+  min-height: 600px;
+  line-height: 50px;
+  color: #000;
+  font-weight: bold;
+  font-size: 32px;
+  width: 120px;
+  display: inline-block;
+
+
+  //D, [Eb], E, [F], Gb, G, Ab, A, [Bb], B, C, Db, D, [Eb], E
+  //62 63    64 65   66  67 68  69  70   71 72 73  74 75    76
+  //#["D", "E", "F#", "G", "Ab", "A", "B", "C", "Db"]
+  &.playable_pitch-62 {
+    @include playable-note;
+    background-position: 0px 65px;
+  }
+  &.playable_pitch-64 {
+    @include playable-note;
+    background-position: -140px 65px;
+  }
+  &.playable_pitch-74 {
+    @include playable-note;
+    background-position: -1260px 65px;
+  }
+  &.playable_pitch-76 {
+    @include playable-note;
+    background-position: -1400px 65px;
+  }
+  &.playable_pitch-66 {
+    @include playable-note;
+    background-position: -280px 65px;
+  }
+  &.playable_pitch-67 {
+    @include playable-note;
+    background-position: -420px 65px;
+  }
+  &.playable_pitch-68 {
+    @include playable-note;
+    background-position: -560px 65px;
+  }
+  &.playable_pitch-69 {
+    @include playable-note;
+    background-position: -700px 65px;
+  }
+  &.playable_pitch-71 {
+    @include playable-note;
+    background-position: -840px 65px;
+  }
+  &.playable_pitch-72 {
+    @include playable-note;
+    background-position: -980px 65px;
+  }
+  &.playable_pitch-73 {
+    @include playable-note;
+    background-position: -1120px 65px;
+  }
+
+
+  &.playable_pitch-63 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -140px 65px;
+  }
+  &.playable_pitch-65 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -280px 65px;
+  }
+  &.playable_pitch-70 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -840px 65px;
+  }
+  &.playable_pitch-75 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -1400px 65px;
+  }
+  &.playable_pitch-77 {
+    @include playable-note;
+    @include semi-playable-note-alt;
+    background-position: -1400px 65px;
+  }
+}
+
+
+.playable_tuning-dg {
+  @mixin playable-note {
+    background-image: url("../images/content/chanter-two.png");
+    color: #000;
+  }
+
+  @mixin playable-note-alt {
+    background-image: url("../images/content/chanter-two-alt.png");
+    color: #000;
+  }
+
+  @mixin semi-playable-note-alt {
+    background-color: #ffefc2 !important;
+    background-blend-mode: darken;
+  }
+
+  background-image: none;
+  background-repeat: no-repeat;
+  min-height: 600px;
+  line-height: 50px;
+  color: #000;
+  font-weight: bold;
+  font-size: 32px;
+  width: 120px;
+  display: inline-block;
+
+
+  //C, [Db], D, [Eb], E, F, Gb, G, [Ab], A, Bb, B, C, Db, D
+  //60 61    62 63    64 65 66  67 68    69 70  71 72 73  74
+  //["C", "D", "E", "F", "Gb", "G", "A", "Bb", "B", "Db"]
+  &.playable_pitch-60 {
+    @include playable-note;
+    background-position: 0px 65px;
+  }
+  &.playable_pitch-62 {
+    @include playable-note;
+    background-position: -140px 65px;
+  }
+  &.playable_pitch-64 {
+    @include playable-note;
+    background-position: -280px 65px;
+  }
+  &.playable_pitch-65 {
+    @include playable-note;
+    background-position: -420px 65px;
+  }
+  &.playable_pitch-66 {
+    @include playable-note;
+    background-position: -560px 65px;
+  }
+  &.playable_pitch-67 {
+    @include playable-note;
+    background-position: -700px 65px;
+  }
+  &.playable_pitch-69 {
+    @include playable-note;
+    background-position: -840px 65px;
+  }
+  &.playable_pitch-70 {
+    @include playable-note;
+    background-position: -980px 65px;
+  }
+  &.playable_pitch-71 {
+    @include playable-note;
+    background-position: -1120px 65px;
+  }
+  &.playable_pitch-72 {
+    @include playable-note;
+    background-position: -1260px 65px;
+  }
+  &.playable_pitch-73 {
+    @include playable-note;
+    background-position: -1400px 65px;
+  }
+  &.playable_pitch-74 {
+    @include playable-note;
+    background-position: -1540px 65px;
+  }
+
+  //the notes between the others, fingered like the note above with one more hole covered (the green hole)
+  &.playable_pitch-61 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -140px 65px;
+  }
+  &.playable_pitch-63 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -280px 65px;
+  }
+  &.playable_pitch-68 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -840px 65px;
+  }
+}
+
+.playable_tuning-cf {
+  @mixin playable-note {
+    background-image: url("../images/content/chanter-two.png");
+    color: #000;
+  }
+
+  @mixin playable-note-alt {
+    background-image: url("../images/content/chanter-two-alt.png");
+    color: #000;
+  }
+
+  @mixin semi-playable-note-alt {
+    background-color: #ffefc2 !important;
+    background-blend-mode: darken;
+  }
+
+  background-image: none;
+  background-repeat: no-repeat;
+  min-height: 600px;
+  line-height: 50px;
+  color: #000;
+  font-weight: bold;
+  font-size: 32px;
+  width: 120px;
+  display: inline-block;
+
+  // Bb, [B], C, [Db], D, Eb, E, F, [Gb], G, Ab, A, Bb, B, C
+  // 58  59   60 61    62 63  64 65 66    67 68  69 70  71 72
+  //["Bb", "C", "D", "Eb", "E", "F", "G", "Ab", "A", "B"]
+  &.playable_pitch-58 {
+    @include playable-note;
+    background-position: 0px 65px;
+  }
+  &.playable_pitch-60 {
+    @include playable-note;
+    background-position: -140px 65px;
+  }
+  &.playable_pitch-62 {
+    @include playable-note;
+    background-position: -280px 65px;
+  }
+  &.playable_pitch-63 {
+    @include playable-note;
+    background-position: -420px 65px;
+  }
+  &.playable_pitch-64 {
+    @include playable-note;
+    background-position: -560px 65px;
+  }
+  &.playable_pitch-65 {
+    @include playable-note;
+    background-position: -700px 65px;
+  }
+  &.playable_pitch-67 {
+    @include playable-note;
+    background-position: -840px 65px;
+  }
+  &.playable_pitch-68 {
+    @include playable-note;
+    background-position: -980px 65px;
+  }
+  &.playable_pitch-69 {
+    @include playable-note;
+    background-position: -1120px 65px;
+  }
+  &.playable_pitch-70 {
+    @include playable-note;
+    background-position: -1260px 65px;
+  }
+  &.playable_pitch-71 {
+    @include playable-note;
+    background-position: -1400px 65px;
+  }
+  &.playable_pitch-72 {
+    @include playable-note;
+    background-position: -1540px 65px;
+  }
+
+  //the notes between the others, fingered like the note above with one more hole covered (the green hole)
+  &.playable_pitch-59 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -140px 65px;
+  }
+  &.playable_pitch-61 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -280px 65px;
+  }
+  &.playable_pitch-66 {
+    @include playable-note-alt;
+    @include semi-playable-note-alt;
+    background-position: -840px 65px;
   }
 }
 
@@ -628,4 +1152,17 @@ span.keySigUp {
   lite-youtube {
     margin: 0px auto;
   }
+}
+
+//Text for search engines and screen readers, kept out of the layout
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

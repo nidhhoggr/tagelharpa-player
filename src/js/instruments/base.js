@@ -3,6 +3,29 @@ import utils from "../utils";
 
 const { isNumber } = utils({from: "instrument"});
 
+//A drone is a chain of notes: the soundfont's samples last about 2.4 seconds, so each is started
+//again every DRONE_STEP_SECONDS and lasts a little longer, so that they overlap
+export const DRONE_STEP_SECONDS = 2;
+export const DRONE_NOTE_SECONDS = 2.3;
+export const DRONE_VOLUME = 60; //of 127
+export const DRONE_TRANSPOSE_LIMIT = 12; //semitones up or down
+
+//The drones disabled, as a number with a bit for each (drone 1 is 1, drone 2 is 2), for the url
+export const disabledDronesToMask = (disabled = []) => _.uniq(disabled).reduce((mask, index) => mask + 2 ** index, 0);
+export const maskToDisabledDrones = (mask) => _.range(0, 8).filter((index) => Math.floor(mask / 2 ** index) % 2 === 1);
+
+const PITCH_CLASS_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const NOTE_SEMITONES = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11};
+
+//The pitch (MIDI number) of a note named as abcjs names them: "E4" is 64 and "A3" is 57 (C4 is 60).
+//Accepts a sharp or flat after the letter ("F#4", "Bb3"). Returns undefined for anything else.
+export function noteNameToPitch(name) {
+  const match = /^([A-G])([#b]?)(-?\d)$/.exec(_.trim(name));
+  if (!match) return undefined;
+  const [, letter, accidental, octave] = match;
+  return 12 * (Number(octave) + 1) + NOTE_SEMITONES[letter] + (accidental === "#" ? 1 : 0) - (accidental === "b" ? 1 : 0);
+}
+
 //The interface the player and songs use to talk to an instrument, and the behavior every
 //instrument shares. An instrument is a subclass that supplies the tunings and the notes of each:
 //
@@ -14,7 +37,9 @@ const { isNumber } = utils({from: "instrument"});
 //  isPlayable({pitchIndex})   whether the instrument can play a pitch (override if the playable pitches
 //                         are not one continuous range)
 //  midiProgram            the General MIDI program the player plays it with
-//  capabilities           what the player should offer, e.g. { pluggableGroups: true }
+//  capabilities           what the player should offer, e.g. { pluggableGroups: true, drones: true }
+//  dronesEnabled          the notes of the drones, by tuning index ({0: ["E4", "A3"], 1: [...]}), or one
+//                         list for every tuning; getDrones() and addDronesToSequence() play them
 //  getTuningKeyAbbr()     the tuning's name as a css class suffix
 //
 //and these, which this class provides: tuning switching (setTuningKey, getTuningKeyByIndex,
@@ -29,7 +54,13 @@ export default class Instrument {
     dronesSynth, //an instance of CreateSynth that plays the drone
     playableExtraNotes = {}, //notes the instrument can play beyond its tuning, by tuning index
     playableExtraNotesOptions = {}, //descriptions of how to play them, by tuning index
-    dronesEnabled = [], //an array of notes for the drones enabled, uses ABC for pitches
+    dronesEnabled = [], //the notes of the drones, by tuning index, or an array for every tuning; ABC pitches ("E4")
+    dronesOn = true, //whether the drones sound
+    droneTranspose = 0, //semitones the drones are moved up (or down, when negative)
+    disabledDrones = [], //the indexes of the drones that do not sound (0 is the first of the tuning's drones)
+    extraDroneOn = false, //whether the extra drone sounds: one more drone, off unless it is asked for
+    extraDroneMuted = false, //the extra drone is on, but silent
+    extraDroneTranspose = 0, //semitones the extra drone is moved up or down, on its own, apart from droneTranspose
     pitchToNoteName, //utility function to do what it says
     midiProgram, //the General MIDI program (sound) the player plays this instrument with
     capabilities = {}, //what the instrument can do, so the player offers only that
@@ -44,6 +75,12 @@ export default class Instrument {
     this.playableExtraNotesByTuning = playableExtraNotes;
     this.playableExtraNotesOptionsByTuning = playableExtraNotesOptions;
     this.dronesEnabled = dronesEnabled;
+    this.dronesOn = dronesOn;
+    this.droneTranspose = _.clamp(isNumber(droneTranspose) ? Math.round(droneTranspose) : 0, -DRONE_TRANSPOSE_LIMIT, DRONE_TRANSPOSE_LIMIT);
+    this.disabledDrones = [...disabledDrones];
+    this.extraDroneOn = !!extraDroneOn;
+    this.extraDroneMuted = !!extraDroneMuted;
+    this.extraDroneTranspose = _.clamp(isNumber(extraDroneTranspose) ? Math.round(extraDroneTranspose) : 0, -DRONE_TRANSPOSE_LIMIT, DRONE_TRANSPOSE_LIMIT);
     this.tuningKeyIndex = tuningKeyIndex;
     this.tuningKey = this.possibleTunings[tuningKeyIndex];
     this.pitchToNoteName = pitchToNoteName;
@@ -52,6 +89,25 @@ export default class Instrument {
       pluggableGroups: false,
       ...capabilities,
     };
+  }
+
+  //The plugs of an instrument, for the player's Plugs controls. An instrument without any
+  //has nothing to write. A slot is { index, param, plugged }: `param` is the name of the URL and
+  //song parameter that carries whether it is plugged (so that links keep working).
+  // eslint-disable-next-line class-methods-use-this
+  getPlugSlots() {
+    return [];
+  }
+
+  //The slots that can be toggled now; the tuning can decide which ones apply
+  getPlugs() {
+    return this.getPlugSlots();
+  }
+
+  //The instrument options that plug (or unplug) the slot at `index`
+  // eslint-disable-next-line class-methods-use-this
+  getPlugOptions(index, plugged) {
+    return {};
   }
 
   //for the end of a subclass's constructor, once its fields are set
@@ -70,6 +126,92 @@ export default class Instrument {
   loadExtraNotes() {
     this.playableExtraNotes = this.playableExtraNotesByTuning[this.tuningKeyIndex];
     this.playableExtraNotesOptions = this.playableExtraNotesOptionsByTuning[this.tuningKeyIndex];
+  }
+
+  //The note names of the drones of the current tuning
+  getDroneNotes() {
+    const notes = _.isArray(this.dronesEnabled) ? this.dronesEnabled : this.dronesEnabled?.[this.tuningKeyIndex];
+    return _.isArray(notes) ? notes : [];
+  }
+
+  //The note the extra drone starts on: the lowest of the tuning's drones (the bass drone), before it is moved
+  getExtraDroneBaseNote() {
+    return _.minBy(this.getDroneNotes().filter((note) => isNumber(noteNameToPitch(note))), noteNameToPitch);
+  }
+
+  //The drones of the current tuning, as { index, name, note, pitch, volume }, moved by droneTranspose.
+  //Empty when they are off; a disabled drone is left out. The extra drone, when it is on, comes last (with
+  //extra: true), moved by extraDroneTranspose alone: it does not follow droneTranspose, or the other drones' switches.
+  getDrones() {
+    const drones = !this.dronesOn ? [] : this.getDroneNotes()
+      .map((note, index) => ({index, name: note, note, pitch: noteNameToPitch(note), volume: DRONE_VOLUME}))
+      .filter(({pitch}) => isNumber(pitch))
+      .filter(({index}) => !this.disabledDrones.includes(index))
+      .map((drone) => ({...drone, pitch: drone.pitch + this.droneTranspose}));
+    const extraNote = this.getExtraDroneBaseNote();
+    if (this.extraDroneOn && !this.extraDroneMuted && extraNote) {
+      drones.push({
+        index: this.getDroneCount(),
+        name: extraNote,
+        note: extraNote,
+        pitch: noteNameToPitch(extraNote) + this.extraDroneTranspose,
+        volume: DRONE_VOLUME,
+        extra: true,
+      });
+    }
+    return drones;
+  }
+
+  //The name of the note the extra drone sounds, moved by extraDroneTranspose, without its octave ("A")
+  getExtraDroneNoteName() {
+    const note = this.getExtraDroneBaseNote();
+    if (!note) return undefined;
+    return PITCH_CLASS_NAMES[(((noteNameToPitch(note) + this.extraDroneTranspose) % 12) + 12) % 12];
+  }
+
+  //The names of the notes the drones of the current tuning sound, moved by droneTranspose, without
+  //their octave ("E", "A"), whether or not a drone is disabled
+  getDroneNoteNames() {
+    return this.getDroneNotes()
+      .map(noteNameToPitch)
+      .filter(isNumber)
+      .map((pitch) => PITCH_CLASS_NAMES[(((pitch + this.droneTranspose) % 12) + 12) % 12]);
+  }
+
+  //How many drones the current tuning has, whether or not they are disabled
+  getDroneCount() {
+    return this.getDroneNotes().filter((note) => isNumber(noteNameToPitch(note))).length;
+  }
+
+  setDronesOn(on) {
+    this.dronesOn = !!on;
+  }
+
+  //Adds the drones to a flattened sequence (what abcjs's setUpAudio returns) as notes held for the
+  //whole tune. secondsPerWholeNote converts the sequence's durations (in whole notes) to seconds.
+  //Returns the same sequence.
+  addDronesToSequence({sequence, secondsPerWholeNote, program = this.midiProgram}) {
+    const drones = this.getDrones();
+    if (!drones.length || !sequence?.totalDuration || !(secondsPerWholeNote > 0)) return sequence;
+    const step = DRONE_STEP_SECONDS / secondsPerWholeNote;
+    const length = DRONE_NOTE_SECONDS / secondsPerWholeNote;
+    drones.forEach(({pitch, volume}) => {
+      const track = [{cmd: "program", channel: 0, instrument: program}];
+      for (let start = 0; start < sequence.totalDuration; start += step) {
+        track.push({
+          cmd: "note",
+          pitch,
+          volume,
+          start,
+          //the last note stops with the tune
+          duration: _.min([length, sequence.totalDuration - start + 0.0001]),
+          gap: 0,
+          instrument: program,
+        });
+      }
+      sequence.tracks.push(track);
+    });
+    return sequence;
   }
 
   getTuningKeyAbbr() {

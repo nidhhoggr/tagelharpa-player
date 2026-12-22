@@ -1,6 +1,9 @@
 import _ from "lodash";
-import objectHash from "object-hash";
 import utils from "./utils";
+import { DRONE_TRANSPOSE_LIMIT, maskToDisabledDrones } from "./instruments/base";
+
+//a tune that has not finished loading by now is taken as failed, so that play is never held back for good
+const TUNE_LOAD_TIMEOUT_MS = 30000;
 
 const {
   isMobileUserAgent,
@@ -49,25 +52,16 @@ function ABCPlayer({
   //back into the shared config
   this.instrumentOptions = {...options.instrument, pitchToNoteName: abcjs.synth.pitchToNoteName};
   this.hpsOptions = options.hps;
-  this.hpsOptions.disableScrolling = this.disableScrolling.bind(this);
+  //the note scroller calls this every time it (re)initialises, which is after each song has loaded.
+  //In page view the page has to stay scrollable, or a song that finishes loading after the page view
+  //was switched back on leaves the page locked until something else enables scrolling again
+  this.hpsOptions.disableScrolling = () => {
+    if (!this.isEnabled.pageView) this.disableScrolling();
+  };
 
-  //the tune index being set right now (so the controls ignore input until it is done)
-  this.isSettingTuneByIndex = undefined;
   this.currentTuneIndex = 0;
   this.transposition = 0;
   this.tempo = 0;
-
-  this.tuneSetterFilo = [];//stores an array of hashes (the arguments of set tune)
-
-  this.haltSetTuneEnabled = false;
-
-  if (this.haltSetTuneEnabled) {
-    this.setTuneCheckerFilo = [];//stores an array of integer(tuneSetCalled);
-    this.tuneSetCalled = 0;//the incremented count of time tuneSet is called
-    this.shouldHaltSetTune = false;
-    this.tuneSetStart = 0;
-    this.tuneSetFinish = 0;
-  }
 
   //stores boolean flags of whether things are enabled
   this.isEnabled = {
@@ -82,6 +76,9 @@ function ABCPlayer({
 
   //used to store events to dispatch when play button is fired
   this.onStartCbQueue = [];
+  this.tuneLoads = 0; //how many setTune calls have not finished (see beginTuneLoad)
+  this.startAfterTuneLoads = false; //play was pressed while a tune was loading
+  this.isAudioLoading = false; //the audio of the tune is being made, after play was pressed (see start)
 
   this.domBinding = {};
 
@@ -99,8 +96,16 @@ function ABCPlayer({
     "unsetUrlTempo",
     "unsetUrlTransposition",
     "unsetUrlTuning",
-    "firstGroup",
-    "secondGroup",
+    "droneUp",
+    "droneDown",
+    "dronesToggle",
+    "droneToggle1",
+    "droneToggle2",
+    "extraDroneToggle",
+    "extraDroneUp",
+    "extraDroneDown",
+    "extraDroneMute",
+    "extraDroneRemove",
     //playercontrols,
     //"enableMobileView",
     //"disableMobileView",
@@ -128,7 +133,13 @@ function ABCPlayer({
     "currentTempo",
     "currentSong",
     "currentBeat",
+    "timeSignature",
+    "plugControls",
     "currentTuning",
+    "currentDroneTranspose",
+    "droneControls",
+    "extraDroneControls",
+    "currentExtraDrone",
     "currentKeySig",
     "playernotes",
     "playercontrols",
@@ -144,14 +155,20 @@ function ABCPlayer({
     "ctp", //currentTransposition
     "ct", //currentTempo
     "cni", //currentNoteIndex
-    "fgp", //firstGroupPlugged
-    "sgp", //SecondGroupPlugged,
+    "fgp", //the first plug's parameter (see the instrument's getPlugSlots)
+    "sgp", //the second plug's
     "erc", //error reload count,
     "imb", //isMobileBuild,
     "pve", //pageViewEnabled
     "drs", //disableRepeatingSegments
     "ddm", //disableDurationalMargins
     "fn", //filename
+    "dro", //dronesOn
+    "drd", //disabled drones, as a mask: drone 1 is 1, drone 2 is 2
+    "drt", //drone transposition, in semitones
+    "dre", //the extra drone is on
+    "drx", //the extra drone's own transposition, in semitones
+    "drm", //the extra drone is muted
   ];
 
   this.clientParams = {};
@@ -217,10 +234,23 @@ function ABCPlayer({
 
 export default ABCPlayer;
 
+//The page can be scrolled up and down everywhere (the wheel over the notes moves them sideways instead, see
+//keepWheelOverNotesFromScrollingPage). The notes are far wider than the page, so it never scrolls sideways.
 ABCPlayer.prototype.disableScrolling = function disableScrolling() {
-  dQ('body').style.overflow = "hidden";
-  dQ('html').style.overflow = "hidden";
+  dQ('body').style.overflow = "visible";
+  dQ('html').style.overflow = "visible";
+  dQ('html').style.overflowX = "hidden";
+  dQ('html').style.overflowY = "auto";
   this.isEnabled.scrolling = false;
+};
+
+//Over the notes the wheel is for moving them sideways (the scroller does that), so it must not also scroll the page.
+ABCPlayer.prototype.keepWheelOverNotesFromScrollingPage = function keepWheelOverNotesFromScrollingPage() {
+  document.addEventListener("wheel", (e) => {
+    if (this.isEnabled.pageView) return;
+    const wrapper = this.domBinding?.scrollingNotesWrapper;
+    if (wrapper && e.target && wrapper.contains?.(e.target)) e.preventDefault?.();
+  }, {passive: false});
 };
 
 ABCPlayer.prototype.isScrollingEnabled = function isScrollingEnabled() {
@@ -583,11 +613,6 @@ ABCPlayer.prototype.onKeyDown = function onKeyDown(evt) {
 
 ABCPlayer.prototype.onDomButtonInteraction = function onDomButtonInteration({elName, e}) {
   if (!this[elName]) return;
-  if (this.haltSetTuneEnabled && this.tuneSetCalled > 0) {
-    this.setTuneCheckerFilo = [];
-    this.tuneSetCalled = 0;
-    this.shouldHaltSetTune = false;
-  }
   setTimeout(() => {
     this.updateState();
   }, 1000);
@@ -629,6 +654,14 @@ ABCPlayer.prototype.load = function() {
       }
     });
 
+    this.bindTempoScrub();
+
+    //one handler for all the plugs: each button says which plug it is
+    this.domBinding.plugControls?.addEventListener("click", (e) => {
+      const button = e.target?.closest?.("[data-plug]");
+      if (button) this.togglePlug(parseInt(button.dataset.plug, 10));
+    });
+
     this.clientParamNames.map((clientParamName) => {
       let paramValue = location_getParameterByName(clientParamName);
       if (!paramValue) {
@@ -645,7 +678,7 @@ ABCPlayer.prototype.load = function() {
       const cursorControl = new CursorControl({
         playerInstance: this,
         onBeatChange: ({beatNumber, totalBeats, totalTime}) => {
-          this.domBinding.currentBeat.innerText = `Beat: ${beatNumber}/${totalBeats}`;
+          this.showBeat(beatNumber, totalBeats);
         }
       });
       this.synthControl.load("#audio", cursorControl, this.playerOptions.visualOptions);
@@ -656,6 +689,7 @@ ABCPlayer.prototype.load = function() {
     this.instrument = new this.ioc.Instrument(this.instrumentOptions);
     this.applyInstrument();
     this.noteScroller = new this.ioc.HPS(this.hpsOptions.wrapperName, this.hpsOptions);
+    this.keepWheelOverNotesFromScrollingPage();
     this.songs.load({playerInstance: this});
     this.setCurrentSongFromClientParam();
 
@@ -664,12 +698,10 @@ ABCPlayer.prototype.load = function() {
     const shouldEnablePageView = this.isEnabled.pageView;
 
     if (!shouldEnablePageView && isMobileUserAgent()) {
-      //requires a user gesture
+      //Full screen is only entered with the full screen button (or its key): pressing play used to enter it
+      //the first time, which nobody asked for. Callbacks that are to run when play is first pressed go in
+      //onStartCbQueue.
       this.options.isMobileBuild = true;
-      this.onStartCbQueue.push(() => {
-        //fires after player.start is called
-        this.enableFullscreen();
-      });
     }
 
     const onSuccesses = [];
@@ -711,9 +743,6 @@ ABCPlayer.prototype.load = function() {
       //"error" also reaches window.onerror, so it is registered once, not both ways
       window.addEventListener("error", (e) => this.handleError(e));
       window.addEventListener("unhandledrejection", (e) => this.handleError(e));
-      setInterval(() => {
-        this.updateState();
-      }, this.playerOptions.stateAssessmentLoopInterval);
       this.stateMgr.idleWatcher({
         playerInstance: this,
         inactiveTimeout: this.playerOptions.stateAssessmentInactivityTimeout,
@@ -728,40 +757,8 @@ ABCPlayer.prototype.load = function() {
     });
     document.onkeydown = (evt) => this.onKeyDown(evt || window.event);
 
-    if (this.haltSetTuneEnabled) {
-      this.setTuneCheckerFilo = [];
-      const resetHaltTuneInterval = 1000;
-      const resetHaltTuneChecks = () => {
-        this.shouldHaltSetTune = true;
-        setTimeout(() => {
-          debug("CHECKING SETTUNE", "CALLING HALT", this.tuneSetCalled);
-          this.tuneSetCalled = 0;
-          this.shouldHaltSetTune = false;
-        }, resetHaltTuneInterval);
-      };
-      setInterval(() => {
-        debug("CHECKING SETTUNE", this.tuneSetCalled);
-        if (this.tuneSetCalled > 15) {
-          resetHaltTuneChecks();
-        }
-        else if (this.tuneSetCalled > 0) {
-          this.setTuneCheckerFilo.push(this.tuneSetCalled);
-          if (this.setTuneCheckerFilo.length == 3) {
-            if (_.uniq(this.setTuneCheckerFilo).length == 1) {
-              debug("FILO REACHED", this.setTuneCheckerFilo);
-              this.setTuneCheckerFilo = [];
-              resetHaltTuneChecks();
-            }
-            else {
-              this.setTuneCheckerFilo.shift();
-            }
-          }
-        }
-        else {
-          this.shouldHaltSetTune = false;
-        }
-      }, resetHaltTuneInterval);
-    }
+    //a tune can also end, or be stopped or replaced, without the button being pressed
+    setInterval(() => this.updatePlayButton(), PLAY_BUTTON_REFRESH_MS);
 
     resolve({player: this});
   });
@@ -794,37 +791,196 @@ ABCPlayer.prototype.applyInstrument = function applyInstrument() {
   if (isNumber(midiProgram)) this.audioParams.options.program = midiProgram;
 };
 
-ABCPlayer.prototype.hasPluggableGroups = function hasPluggableGroups() {
-  return !!this.instrument?.capabilities?.pluggableGroups;
+//Changes what abcjs makes of a tune to what the instrument sounds like: wraps the visual object's
+//setUpAudio (which the synth calls every time the tune is loaded into it) to add the instrument's
+//drones to the sequence.
+ABCPlayer.prototype.adaptSequenceToInstrument = function adaptSequenceToInstrument(visualObj) {
+  const { capabilities } = this.instrument || {};
+  if (!visualObj?.setUpAudio || !capabilities?.drones) return;
+  const setUpAudio = visualObj.setUpAudio.bind(visualObj);
+  visualObj.setUpAudio = (params) => {
+    const sequence = setUpAudio(params);
+    const meter = visualObj.getMeterFraction();
+    const meterSize = meter?.den ? meter.num / meter.den : 1;
+    //the synth controller measures the tune this way too
+    const secondsPerWholeNote = visualObj.millisecondsPerMeasure() / 1000 / meterSize;
+    return this.instrument.addDronesToSequence({
+      sequence,
+      secondsPerWholeNote,
+      program: this.audioParams.options.program,
+    });
+  };
+};
+
+ABCPlayer.prototype.hasDrones = function hasDrones() {
+  return !!this.instrument?.capabilities?.drones && this.instrument.getDroneCount() > 0;
+};
+
+//Shows the state of the drones in the drone controls
+ABCPlayer.prototype.updateDroneControls = function updateDroneControls() {
+  const { droneControls, currentDroneTranspose, dronesToggle, droneToggle1, droneToggle2 } = this.domBinding;
+  const hasDrones = this.hasDrones();
+  droneControls?.classList.toggle("hidden", !hasDrones);
+  if (!hasDrones) {
+    this.domBinding.extraDroneControls?.classList.toggle("hidden", true);
+    return;
+  }
+  const names = this.instrument.getDroneNoteNames();
+  const isOn = (index) => this.isDroneOn(index);
+  if (currentDroneTranspose) currentDroneTranspose.innerText = names.join("/");
+  //"All" is lit when every drone is on; pressing it turns them all on, or all off when they are
+  const allOn = names.every((name, index) => isOn(index));
+  dronesToggle?.classList.toggle("off", !allOn);
+  //the tooltips (see tooltipify) read data-tooltip each time they show, so they follow the state
+  const every = names.length === 2 ? "both" : "all";
+  if (dronesToggle) dronesToggle.dataset.tooltip = allOn ? `Turn off ${every} the drones`.replace("both the", "both") : `Turn on ${every} the drones`.replace("both the", "both");
+  [droneToggle1, droneToggle2].forEach((toggle, index) => {
+    if (!toggle) return;
+    toggle.classList.toggle("off", !isOn(index));
+    toggle.classList.toggle("hidden", index >= names.length);
+    toggle.dataset.tooltip = `${isOn(index) ? "Turn off" : "Turn on"} drone ${index + 1} (${names[index]})`;
+  });
+  //the extra drone: its row is only shown while it is on, so the toggle that adds it stays where it is
+  const { extraDroneControls, currentExtraDrone, extraDroneToggle, extraDroneMute } = this.domBinding;
+  const extraOn = !!this.instrument.extraDroneOn;
+  extraDroneControls?.classList.toggle("hidden", !extraOn);
+  if (currentExtraDrone) currentExtraDrone.innerText = this.instrument.getExtraDroneNoteName() || "";
+  extraDroneToggle?.classList.toggle("off", !extraOn);
+  const muted = !!this.instrument.extraDroneMuted;
+  extraDroneMute?.classList.toggle("active", muted);
+  currentExtraDrone?.classList.toggle("muted", muted);
+  if (extraDroneMute) extraDroneMute.dataset.tooltip = muted ? "Unmute the extra drone" : "Mute the extra drone";
+  if (extraDroneToggle) {
+    extraDroneToggle.innerText = extraOn ? "\u2212" : "+"; //a minus while the drone is there to take away
+    extraDroneToggle.dataset.tooltip = extraOn
+      ? "Remove the extra drone"
+      : `Add an extra drone (${this.instrument.getExtraDroneNoteName()}) that you can transpose on its own`;
+  }
+};
+
+//Whether the drone sounds: it is not disabled, and the drones are not all off
+ABCPlayer.prototype.isDroneOn = function isDroneOn(index) {
+  return !!this.instrument?.dronesOn && !this.instrument.disabledDrones.includes(index);
+};
+
+ABCPlayer.prototype.setDroneTranspose = function setDroneTranspose(semitones) {
+  if (!this.hasDrones()) return;
+  this.instrumentReload({droneTranspose: _.clamp(semitones, -DRONE_TRANSPOSE_LIMIT, DRONE_TRANSPOSE_LIMIT)});
+};
+
+ABCPlayer.prototype.droneUp = function droneUp() {
+  this.setDroneTranspose(this.instrument.droneTranspose + 1);
+};
+
+ABCPlayer.prototype.droneDown = function droneDown() {
+  this.setDroneTranspose(this.instrument.droneTranspose - 1);
+};
+
+//Turns one drone off or on (index 0 is the first drone of the tuning)
+ABCPlayer.prototype.toggleDrone = function toggleDrone(index) {
+  if (!this.hasDrones() || index >= this.instrument.getDroneCount()) return;
+  const {disabledDrones, dronesOn} = this.instrument;
+  const turnOn = !this.isDroneOn(index);
+  let disabled = turnOn ? _.without(disabledDrones, index) : [...disabledDrones, index];
+  //the drones were all off (by the config or the url): only the one turned on sounds
+  if (turnOn && !dronesOn) disabled = _.without(_.range(0, this.instrument.getDroneCount()), index);
+  this.instrumentReload({dronesOn: dronesOn || turnOn, disabledDrones: disabled});
+};
+
+ABCPlayer.prototype.droneToggle1 = function droneToggle1() {
+  this.toggleDrone(0);
+};
+
+ABCPlayer.prototype.droneToggle2 = function droneToggle2() {
+  this.toggleDrone(1);
+};
+
+//Turns all the drones on; or, when they all are on already, all of them off
+ABCPlayer.prototype.dronesToggle = function dronesToggle() {
+  if (!this.hasDrones()) return;
+  const indexes = _.range(0, this.instrument.getDroneCount());
+  const allOn = indexes.every((index) => this.isDroneOn(index));
+  this.instrumentReload({dronesOn: true, disabledDrones: allOn ? indexes : []});
+};
+
+//The extra drone: one more drone, off until it is added, moved on its own
+ABCPlayer.prototype.extraDroneToggle = function extraDroneToggle() {
+  if (!this.hasDrones()) return;
+  this.instrumentReload({extraDroneOn: !this.instrument.extraDroneOn, extraDroneMuted: false});
+};
+
+//Silences the extra drone, keeping its row and its transposition; or sounds it again
+ABCPlayer.prototype.extraDroneMute = function extraDroneMute() {
+  if (!this.hasDrones() || !this.instrument.extraDroneOn) return;
+  this.instrumentReload({extraDroneMuted: !this.instrument.extraDroneMuted});
+};
+
+//Takes the extra drone away: its row is hidden, and the + brings it back
+ABCPlayer.prototype.extraDroneRemove = function extraDroneRemove() {
+  if (!this.hasDrones() || !this.instrument.extraDroneOn) return;
+  this.instrumentReload({extraDroneOn: false, extraDroneMuted: false});
+};
+
+ABCPlayer.prototype.setExtraDroneTranspose = function setExtraDroneTranspose(semitones) {
+  if (!this.hasDrones() || !this.instrument.extraDroneOn) return;
+  this.instrumentReload({extraDroneTranspose: _.clamp(semitones, -DRONE_TRANSPOSE_LIMIT, DRONE_TRANSPOSE_LIMIT)});
+};
+
+ABCPlayer.prototype.extraDroneUp = function extraDroneUp() {
+  this.setExtraDroneTranspose(this.instrument.extraDroneTranspose + 1);
+};
+
+ABCPlayer.prototype.extraDroneDown = function extraDroneDown() {
+  this.setExtraDroneTranspose(this.instrument.extraDroneTranspose - 1);
+};
+
+ABCPlayer.prototype.getPlugs = function getPlugs() {
+  return this.instrument?.getPlugs?.() || [];
+};
+
+ABCPlayer.prototype.hasPlugs = function hasPlugs() {
+  return this.getPlugs().length > 0;
+};
+
+//Shows the plugs the instrument has (for its tuning), and which are plugged. The buttons are the
+//elements with a data-plug (the plug's index) in the plugControls.
+ABCPlayer.prototype.updatePlugControls = function updatePlugControls() {
+  const container = this.domBinding?.plugControls;
+  if (!container) return;
+  const plugs = this.getPlugs();
+  container.style.display = plugs.length ? "" : "none";
+  container.querySelectorAll("[data-plug]").forEach((el) => {
+    const plug = plugs.find(({ index }) => index === parseInt(el.dataset.plug, 10));
+    el.style.display = plug ? "" : "none";
+    if (!plug) return;
+    el.classList.toggle("plugged", !!plug.plugged);
+    //the tooltips (see tooltipify) read data-tooltip each time they show, so they follow the state
+    //the plugs are the scallops of the chanter, from the bottom one up
+    const which = plugs.length > 1 ? ["bottom", "top"][plug.index] || `${plug.index + 1}th` : "";
+    el.dataset.tooltip = `${plug.plugged ? "Unplug" : "Plug"} the ${which ? `${which} plug of the ` : ""}chanter`;
+  });
+};
+
+ABCPlayer.prototype.togglePlug = function togglePlug(index) {
+  const plug = this.getPlugs().find((p) => p.index === index);
+  if (!plug) return;
+  this.instrumentReload(this.instrument.getPlugOptions(index, !plug.plugged));
 };
 
 //`skipUpdate` and `tuning` are instructions for this call, not instrument state, so they are
 //not kept in instrumentOptions. (The tuning is applied afterwards by _updateTuning.)
 ABCPlayer.prototype.instrumentReload = function(options = {}) {
   const { skipUpdate, tuning, ...instrumentOptions } = options;
+  //only the options change: the chanter stays in the tuning it is in (the plugs and the drones
+  //are changed on any of them)
+  const tuningKeyIndex = Math.max(0, this.getCurrentTuningIndex());
   Object.assign(this.instrumentOptions, instrumentOptions);
-  this.instrument = new this.ioc.Instrument(this.instrumentOptions);
+  this.instrument = new this.ioc.Instrument({ ...this.instrumentOptions, tuningKeyIndex });
   this.applyInstrument();
-  if (!this.hasPluggableGroups()) {
-    this.domBinding.firstGroup?.hide();
-    this.domBinding.secondGroup?.hide();
-  }
-  else {
-    if (!this.instrument.isFirstGroupPlugged) {
-      this.domBinding.firstGroup.classList.remove("plugged");
-    }
-    else {
-      updateClasses(this.domBinding, "firstGroup", ["plugged"]);
-    }
-    if (!this.instrument.isSecondGroupPlugged) {
-      this.domBinding.secondGroup.classList.remove("plugged");
-    }
-    else {
-      updateClasses(this.domBinding, "secondGroup", ["plugged"]);
-    }
-  }
+  this.updatePlugControls();
+  this.updateDroneControls();
   if (skipUpdate) return;
-  this._updateTuning();
+  this._updateTuning(tuningKeyIndex);
   this.updateState();
 };
 
@@ -916,14 +1072,42 @@ ABCPlayer.prototype.evaluateClientParams = function() {
     toSet.currentTuneIndex = clientParam;
   }
 
-  clientParam = parseInt(this.clientParams.fgp, 10);
-  if (isNumber(clientParam) && this.hasPluggableGroups()) {
-    toSet["instrumentOptions.isFirstGroupPlugged"] = !(clientParam === 0);
+  //the plugs: each has its own parameter (e.g. fgp), and false (=0) is a value to restore
+  const plugOptions = {};
+  (this.instrument?.getPlugSlots?.() || []).forEach(({ index, param }) => {
+    const plugParam = parseInt(this.clientParams[param], 10);
+    if (isNumber(plugParam)) Object.assign(plugOptions, this.instrument.getPlugOptions(index, plugParam !== 0));
+  });
+  if (Object.keys(plugOptions).length) toSet.plugOptions = plugOptions;
+
+  clientParam = parseInt(this.clientParams.dro, 10);
+  if (isNumber(clientParam) && this.hasDrones()) {
+    toSet["instrumentOptions.dronesOn"] = !(clientParam === 0);
   }
 
-  clientParam = parseInt(this.clientParams.sgp, 10);
-  if (isNumber(clientParam) && this.hasPluggableGroups()) {
-    toSet["instrumentOptions.isSecondGroupPlugged"] = !(clientParam === 0);
+  clientParam = parseInt(this.clientParams.drd, 10);
+  if (isNumber(clientParam) && this.hasDrones()) {
+    toSet["instrumentOptions.disabledDrones"] = maskToDisabledDrones(clientParam);
+  }
+
+  clientParam = parseInt(this.clientParams.drt, 10);
+  if (isNumber(clientParam) && this.hasDrones()) {
+    toSet["instrumentOptions.droneTranspose"] = clientParam;
+  }
+
+  clientParam = parseInt(this.clientParams.dre, 10);
+  if (isNumber(clientParam) && this.hasDrones()) {
+    toSet["instrumentOptions.extraDroneOn"] = clientParam !== 0;
+  }
+
+  clientParam = parseInt(this.clientParams.drx, 10);
+  if (isNumber(clientParam) && this.hasDrones()) {
+    toSet["instrumentOptions.extraDroneTranspose"] = clientParam;
+  }
+
+  clientParam = parseInt(this.clientParams.drm, 10);
+  if (isNumber(clientParam) && this.hasDrones()) {
+    toSet["instrumentOptions.extraDroneMuted"] = clientParam !== 0;
   }
 
   clientParam = parseInt(this.clientParams.erc, 10);
@@ -983,13 +1167,10 @@ ABCPlayer.prototype.evaluateClientParams = function() {
 };
 
 ABCPlayer.prototype.processClientParams = function(toSet) {
-  //these are booleans, so test for presence: false (fgp=0, sgp=0) is a value to restore
-  if ("instrumentOptions.isFirstGroupPlugged" in toSet) {
-    this.instrumentOptions.isFirstGroupPlugged = toSet["instrumentOptions.isFirstGroupPlugged"];
-  }
-  if ("instrumentOptions.isSecondGroupPlugged" in toSet) {
-    this.instrumentOptions.isSecondGroupPlugged = toSet["instrumentOptions.isSecondGroupPlugged"];
-  }
+  if (toSet.plugOptions) Object.assign(this.instrumentOptions, toSet.plugOptions);
+  ["dronesOn", "disabledDrones", "droneTranspose", "extraDroneOn", "extraDroneMuted", "extraDroneTranspose"].forEach((name) => {
+    if (`instrumentOptions.${name}` in toSet) this.instrumentOptions[name] = toSet[`instrumentOptions.${name}`];
+  });
   if (toSet.errorReloadCount) {
     this.errorReloadCount = toSet.errorReloadCount;
   }
@@ -1108,8 +1289,54 @@ ABCPlayer.prototype.setCurrentSongNoteSequence = function({visualObj, onFinish})
   });
 };
 
+//the play button shows pause while a tune is playing (see span.start.playing in app.scss)
+const PLAY_BUTTON_REFRESH_MS = 250;
+
+ABCPlayer.prototype.isPlaying = function isPlaying() {
+  return !!this.synthControl?.timer?.isRunning;
+};
+
+ABCPlayer.prototype.updatePlayButton = function updatePlayButton() {
+  const button = this.domBinding?.start;
+  if (!button) return;
+  const playing = this.isPlaying();
+  if (button.classList.contains("playing") === playing) return;
+  button.classList.toggle("playing", playing);
+  button.dataset.tooltip = playing ? "Pause" : "Play";
+};
+
+//A tune is loading from setTune until its notes are in the scroller. Pressing play before that would start the
+//audio of a half built tune, so play waits for the load (see start), instead of tearing the player down.
+ABCPlayer.prototype.beginTuneLoad = function beginTuneLoad() {
+  this.tuneLoads = (this.tuneLoads || 0) + 1;
+  let ended = false;
+  const timer = setTimeout(() => end(), TUNE_LOAD_TIMEOUT_MS); // eslint-disable-line no-use-before-define
+  timer.unref?.();
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    clearTimeout(timer);
+    this.tuneLoads = Math.max(0, this.tuneLoads - 1);
+    if (this.tuneLoads === 0 && this.startAfterTuneLoads) {
+      this.startAfterTuneLoads = false;
+      this.start();
+    }
+  };
+  return end;
+};
+
+ABCPlayer.prototype.setAudioLoading = function setAudioLoading(isLoading) {
+  this.isAudioLoading = !!isLoading;
+  const button = this.domBinding?.start;
+  button?.classList?.toggle("loading", !!isLoading);
+  button?.setAttribute?.("aria-busy", isLoading ? "true" : "false");
+};
+
 ABCPlayer.prototype.start = function() {
-  if (this.isSettingTune()) return;
+  if (this.tuneLoads > 0) {
+    this.startAfterTuneLoads = true;
+    return;
+  }
   if (!dQ("section.lastItem")) {
     //the loader didn't load properly
     const q = this.stop();
@@ -1123,7 +1350,17 @@ ABCPlayer.prototype.start = function() {
     }, 2000);
   }
   else if (this.synthControl) {
-      this.synthControl.play();
+      //The audio of a tune is made when play is pressed first (it can take seconds on a phone): the play button
+      //shows that it is loading until the audio starts, and presses meanwhile are ignored, not started twice
+      if (this.isAudioLoading) return;
+      const needsLoading = !this.synthControl.isLoaded;
+      if (needsLoading) this.setAudioLoading(true);
+      const loaded = () => {
+        if (needsLoading) this.setAudioLoading(false);
+        this.updatePlayButton();
+      };
+      //the timer starts or pauses once the audio context resumes
+      Promise.resolve(this.synthControl.play()).then(loaded, loaded);
       if (this.onStartCbQueue.length) {
         this.synthControl?.pause();
         _.each(this.onStartCbQueue, (cq, i) => {
@@ -1134,15 +1371,38 @@ ABCPlayer.prototype.start = function() {
     }
 };
 
+//a stacked fraction, with a numerator box of a fixed width when one is given
+function fractionHtml(numerator, denominator, numeratorWidth) {
+  const style = numeratorWidth ? ` style="width:${numeratorWidth}"` : "";
+  return `<span class="fraction"><span class="numerator"${style}>${numerator}</span><span class="denominator">${denominator}</span></span>`;
+}
+
+ABCPlayer.prototype.showBeat = function showBeat(beatNumber = 0, totalBeats = this.totalBeats || 0) {
+  if (!this.domBinding?.currentBeat) return;
+  //the numerator box has a fixed width that fits the longest value it can show (e.g. 12.5), so the fraction does not change width as the beat advances
+  const width = `${String(totalBeats).length + 3}ch`;
+  this.domBinding.currentBeat.innerHTML = `Beat ${fractionHtml(beatNumber, totalBeats, width)}`;
+};
+
+//the time signature of the tune, e.g. 6/8; shown as 0/0 when the tune has none
+ABCPlayer.prototype.showTimeSignature = function showTimeSignature(visualObj) {
+  if (!this.domBinding?.timeSignature) return;
+  let meter;
+  try {
+    meter = visualObj?.getMeterFraction?.();
+  } catch (err) {
+    meter = null;
+  }
+  const { num = 0, den = 0 } = meter || {};
+  this.domBinding.timeSignature.innerHTML = `Time ${fractionHtml(num, den)}`;
+};
+
 ABCPlayer.prototype.stop = function(args = {}) {
   this.synthControl?.destroy?.();
   this.synthControl?.stop?.();
+  this.showBeat(0);
   if (args.changeSong) {
-    this.instrumentReload({
-      isFirstGroupPlugged: false,
-      isSecondGroupPlugged: false,
-      skipUpdate: true,
-    });
+    //the chanter (its tuning and plugs) stays as it is; a song only changes it by saying so
     this.transposition = 0;
     this.currentNoteIndex = 0;
   }
@@ -1176,70 +1436,114 @@ ABCPlayer.prototype.changeSong = function(args) {
   this.synthControl?.stop?.();
   this.unsetUrlTransposition();
   this.unsetUrlTempo();
-  this.unsetUrlTuning();
+  //the chanter stays in the tuning it is in: forget the way back to the one before (and its
+  //indicator) without going there, unlike the transposition and tempo above
+  delete this.onUnsetClientParamTuning;
+  this.domBinding.unsetUrlTuning?.hide?.();
   this.stop({changeSong: true, ...args});
-  this.songSelector.selectByIndex(this.currentTuneIndex);
+  //only reflect the song in the dropdown: its onChange would call changeSong again
+  this.songSelector.selectByIndex(this.currentTuneIndex, {silent: true});
   this.onChangeSong();
   //in case we do no refresh, unset these functions set by clientparam eveluation
 };
 
 ABCPlayer.prototype.songPrev = function() {
-  if (this.isSettingTune()) return;
   if (this.currentTuneIndex > 0) this.currentTuneIndex -= 1;
   else this.currentTuneIndex = this.songs.getCount() - 1;
   this.changeSong({currentTuneIndex: this.currentTuneIndex});
 };
 
 ABCPlayer.prototype.songNext = function() {
-  if (this.isSettingTune()) return;
   this.currentTuneIndex += 1;
   if (this.currentTuneIndex >= this.songs.getCount()) this.currentTuneIndex = 0;
   this.changeSong({currentTuneIndex: this.currentTuneIndex});
 };
 
 ABCPlayer.prototype.transposeUp = function() {
-  if (this.isSettingTune()) return;
   if (this.transposition < this.playerOptions.transpositionLimits.max) {
     this.setTransposition(this.transposition + 1, {from: this.transposition});
   }
 };
 
 ABCPlayer.prototype.transposeDown = function() {
-  if (this.isSettingTune()) return;
   if (this.transposition > this.playerOptions.transpositionLimits.min) {
     this.setTransposition(this.transposition - 1, {from: this.transposition});
   }
 };
 
+//The tempo changes quickly (a held arrow, dragging or scrolling the number) but every change re-renders the
+//whole tune. So the number follows each step at once and the tune is only re-rendered once the changes pause.
+const TEMPO_COMMIT_MS = 250;
+const TEMPO_DRAG_PX_PER_STEP = 3;
+
+ABCPlayer.prototype.previewTempo = function previewTempo(next) {
+  const { min, max } = this.playerOptions.tempoLimits;
+  const tempo = Math.min(max, Math.max(min, Math.round(next)));
+  if (tempo === (this.pendingTempo ?? this.tempo)) return;
+  if (this.pendingTempo === undefined) this.pendingTempoFrom = this.tempo;
+  this.pendingTempo = tempo;
+  if (this.domBinding?.currentTempo) this.domBinding.currentTempo.innerText = tempo;
+  clearTimeout(this.tempoCommitTimer);
+  this.tempoCommitTimer = setTimeout(() => this.commitTempo(), TEMPO_COMMIT_MS);
+};
+
+ABCPlayer.prototype.commitTempo = function commitTempo() {
+  clearTimeout(this.tempoCommitTimer);
+  if (this.pendingTempo === undefined) return;
+  const tempo = this.pendingTempo;
+  const from = this.pendingTempoFrom;
+  this.pendingTempo = undefined;
+  this.pendingTempoFrom = undefined;
+  if (tempo === this.tempo) return;
+  this.tempo = tempo;
+  this.setTempo(undefined, {from});
+};
+
 ABCPlayer.prototype.tempoUp = function(by = 1) {
-  if (this.isSettingTune()) return;
-  if ((this.tempo + by) <= this.playerOptions.tempoLimits.max) {
-    const from = this.tempo;
-    this.tempo += by;
-    this.setTempo(undefined, {from});
-  }
+  this.previewTempo((this.pendingTempo ?? this.tempo) + by);
 };
 
 ABCPlayer.prototype.tempoDown = function(by = 1) {
-  if (this.isSettingTune()) return;
-  if ((this.tempo - by) >= this.playerOptions.tempoLimits.min) {
-    const from = this.tempo;
-    this.tempo -= by;
-    this.setTempo(undefined, {from});
-  }
+  this.previewTempo((this.pendingTempo ?? this.tempo) - by);
+};
+
+//Drag the number up or down, or scroll over it, to change the tempo.
+ABCPlayer.prototype.bindTempoScrub = function bindTempoScrub() {
+  const el = this.domBinding.currentTempo;
+  if (!el?.addEventListener) return;
+  let drag = null;
+  el.addEventListener("pointerdown", (e) => {
+    el.setPointerCapture?.(e.pointerId);
+    drag = {y: e.clientY, tempo: this.pendingTempo ?? this.tempo};
+    e.preventDefault?.();
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    this.previewTempo(drag.tempo + Math.round((drag.y - e.clientY) / TEMPO_DRAG_PX_PER_STEP));
+  });
+  const end = () => {
+    if (!drag) return;
+    drag = null;
+    this.commitTempo();
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  el.addEventListener("wheel", (e) => {
+    e.preventDefault?.();
+    const step = e.shiftKey ? 5 : 1;
+    this.previewTempo((this.pendingTempo ?? this.tempo) + (e.deltaY < 0 ? step : -step));
+  }, {passive: false});
 };
 
 //Both wrap around the list of tunings. (tuningDown used to pass an out-of-range
 //index at the last tuning, which left the instrument's index and pitch range stale.)
 ABCPlayer.prototype.tuningDown = function() {
-  if (this.isSettingTune()) return;
   const { possibleTunings } = this.instrument;
   const currentIndex = this.getCurrentTuningIndex();
   this._updateTuning((currentIndex + 1) % possibleTunings.length, {from: currentIndex});
 };
 
 ABCPlayer.prototype.tuningUp = function() {
-  if (this.isSettingTune()) return;
   const { possibleTunings } = this.instrument;
   const currentIndex = this.getCurrentTuningIndex();
   this._updateTuning((currentIndex - 1 + possibleTunings.length) % possibleTunings.length, {from: currentIndex});
@@ -1264,21 +1568,7 @@ ABCPlayer.prototype._updateTuning = function updateTuning(tuningKeyIndex = 0, {f
     },
     onSuccess: () => {
       debug(`Updated the tuning to ${tuningKeyIndex}`);
-      if (!this.hasPluggableGroups()) {
-        this.domBinding.firstGroup?.hide();
-        this.domBinding.secondGroup?.hide();
-      }
-      else if ((tuningKeyIndex % possibleTunings.length) === 0) {
-        this.domBinding.secondGroup?.hide();
-
-        //@TODO get plugged holes working
-        this.domBinding.firstGroup?.show();
-      }
-      else {
-        //@TODO get plugged holes working
-        this.domBinding.firstGroup?.hide();
-        this.domBinding.secondGroup?.hide();
-      }
+      this.updatePlugControls();
       if (isNumber(tuningKeyIndex) && tuningKeyIndex === this.currentSong?.original?.tuning) {
         delete this.onUnsetClientParamTuning;
         this.domBinding.unsetUrlTuning.hide();
@@ -1313,20 +1603,6 @@ ABCPlayer.prototype.unsetUrlTuning = function() {
   this.domBinding.unsetUrlTuning.hide();
   this.updateState();
   delete this.onUnsetClientParamTuning;
-};
-
-ABCPlayer.prototype.firstGroup = function() {
-  if (!this.hasPluggableGroups()) return;
-  this.instrumentReload({
-    isFirstGroupPlugged: !this.instrument.isFirstGroupPlugged
-  });
-};
-
-ABCPlayer.prototype.secondGroup = function() {
-  if (!this.hasPluggableGroups()) return;
-  this.instrumentReload({
-    isSecondGroupPlugged: !this.instrument.isSecondGroupPlugged
-  });
 };
 
 ABCPlayer.prototype.updateControlStats = function updateControlStats() {
@@ -1447,28 +1723,17 @@ const fadeEffect = ({fadeIn} = {}) => {
   }, 100);
 };
 
+//A tempo change re-renders the same tune, so it does not cover the page with the loading screen. That
+//screen blocks the mouse for about a second, which made it impossible to keep changing the tempo.
 ABCPlayer.prototype.settingTuneStart = function settingTuneStart(tuneIndex) {
-  this.isSettingTuneByIndex = tuneIndex;
-  if (this.haltSetTuneEnabled) {
-    this.tuneSetStart++;
-    this.tuneSetCalled++;
-    debug("SETTUNE START", this.tuneSetCalled);
-  }
+  if (this.isTuneChangeQuiet) return;
   fadeEffect({fadeIn: true});
 };
 
 ABCPlayer.prototype.settingTuneFinish = function settingTuneFinish() {
-  this.isSettingTuneByIndex = undefined;
-  if (this.haltSetTuneEnabled) {
-    this.tuneSetFinish++;
-    debug("SETTUNE FINISH", this.tuneSetCalled);
-  }
   if (!this.isEnabled.disableDurationalMargins) this.enableDurationalMargins();
+  if (this.isTuneChangeQuiet) return;
   fadeEffect();
-};
-
-ABCPlayer.prototype.isSettingTune = function isSettingTune() {
-  return !!this.currentTuneIndex && this.isSettingTuneByIndex === this.currentTuneIndex;
 };
 
 ABCPlayer.prototype.setTune = function setTune({
@@ -1479,40 +1744,14 @@ ABCPlayer.prototype.setTune = function setTune({
     isSameSong, //boolean: used to check against reloading
     calledFrom = null//string: description of the calling function
   }) {
-  return new Promise((resolve, reject) => {
-    let onSuccessDefinition = null;
-    if (onSuccess) {
-      onSuccessDefinition = onSuccess.toString();
-    }
-    const toHash = {
-      onSuccessDefinition,
-      userAction,
-      abcOptions,
-      currentSong: _.omit(currentSong, "playerInstance"),
-      isSameSong,
-      calledFrom
+  return new Promise((resolve, rejectSetTune) => {
+    this.isTuneChangeQuiet = calledFrom === "tempo";
+    const endTuneLoad = this.beginTuneLoad();
+    const reject = (error) => {
+      endTuneLoad();
+      rejectSetTune(error);
     };
-    const hash = objectHash(toHash);
-    this.tuneSetterFilo.push(hash);
-    if (this.tuneSetterFilo.length == 3) {
-      if (_.uniq(this.tuneSetterFilo).length == 1) {
-        debug("HASH FILO REACHED", this.tuneSetterFilo, toHash);
-        this.tuneSetterFilo = [];
-        return resolve();
-      }
-
-        this.tuneSetterFilo.shift();
-    }
     this.settingTuneStart(this.currentTuneIndex);
-    if (this.haltSetTuneEnabled && this.shouldHaltSetTune) {
-      this.settingTuneFinish();
-      return resolve();
-    }
-    //else if(this.tuneSetStart > this.tuneSetFinish + 1) {
-      //debug("TUNE SET OUT OF COUNT", this.tuneSetStart, this.tuneSetFinish);
-      //this.settingTuneFinish();
-      //return resolve();
-    //}
     if (!currentSong) {
       this.currentSong = this.songs.loadSong({songIndex: this.currentTuneIndex});
     }
@@ -1520,7 +1759,7 @@ ABCPlayer.prototype.setTune = function setTune({
       this.currentSong = currentSong;
     }
 
-    const { tempo, transposition, tuning, fgp, sgp } = this.currentSong;
+    const { tempo, transposition, tuning } = this.currentSong;
 
     function prepareOnSuccess(setEm) {
       if (onSuccess && _.isFunction(onSuccess)) {
@@ -1539,14 +1778,13 @@ ABCPlayer.prototype.setTune = function setTune({
 
     if (!isSameSong) {
       this.noteScroller?.setScrollerXPos({xpos: 0});
-      const { tempo, transposition, tuning, fgp, sgp } = this.currentSong;
+      const { tempo, transposition, tuning } = this.currentSong;
       //the shouldSetTune flag ensures that it will not call setTune, were already here!
-      if (isNumber(fgp) && !!fgp !== this.instrumentOptions.isFirstGroupPlugged) {
-        this.firstGroup();
-      }
-      if (isNumber(sgp) && !!sgp !== this.instrumentOptions.isSecondGroupPlugged) {
-        this.secondGroup();
-      }
+      //a song can set its plugs, by the parameter of each (e.g. fgp)
+      (this.instrument?.getPlugSlots?.() || []).forEach(({ index, param, plugged }) => {
+        const songPlug = this.currentSong[param];
+        if (isNumber(songPlug) && !!songPlug !== plugged) this.instrumentReload(this.instrument.getPlugOptions(index, !!songPlug));
+      });
       if (tempo) {
         this.setTempo(tempo, {shouldSetTune: false});
       }
@@ -1564,8 +1802,9 @@ ABCPlayer.prototype.setTune = function setTune({
           //needed to set tranposition to zero if it is zero
         });
       }
-      //this will override URLPARAMS
-      if (isNumber(tuning) && !this.onUnsetClientParamTuning) {
+      //this will override URLPARAMS, but only for a song that says which tuning it is for: a
+      //song that does not leaves the chanter in the tuning it is in
+      if (isNumber(tuning) && this.currentSong.hasTuning && !this.onUnsetClientParamTuning) {
         prepareOnSuccess(() => {
           this._updateTuning(tuning);
         });
@@ -1578,18 +1817,17 @@ ABCPlayer.prototype.setTune = function setTune({
     var midi,
 midiButton;
     try {
-      if (shouldReuseInstances(calledFrom) && this.audioParams.visualObj) {
-        debug(`reusing visual obj`);
-      }
-      else {
-        const selector = this.playerOptions.showSheetMusic ? "paper" : "*";
-        const rendered = this.abcjs.renderAbc(selector, abc, {
-          ...this.abcOptions,
-          ...abcOptions
-        });
-        this.audioParams.visualObj = rendered?.[0];
-        debug(`recreating visual obj on selector ${selector}`, this.audioParams.visualObj, calledFrom);
-      }
+      const selector = this.playerOptions.showSheetMusic ? "paper" : "*";
+      const rendered = this.abcjs.renderAbc(selector, abc, {
+        ...this.abcOptions,
+            ...abcOptions
+      });
+      this.audioParams.visualObj = rendered?.[0];
+      this.adaptSequenceToInstrument(this.audioParams.visualObj);
+      this.totalBeats = countBeats(this.audioParams.visualObj);
+      this.showBeat(0, this.totalBeats);
+      this.showTimeSignature(this.audioParams.visualObj);
+      debug(`recreating visual obj on selector ${selector}`, this.audioParams.visualObj, calledFrom);
     } catch (err) {
       debugErr(err);
       this.settingTuneFinish();
@@ -1606,34 +1844,21 @@ midiButton;
         }
         debug("Audio successfully loaded.", this.synthControl);
         callEvery(onSuccess, {callbackArgs: this});
+        endTuneLoad();
       });
     };
-    //only reuse if the tuning changed
-    if (shouldReuseInstances(calledFrom) && this.midiBuffer) {
-      debug(`reusing midiBuffer instance`);
+    this.createMidiBuffer().then((response) => {
+      debug(`creating new midiBuffer instance`, this.midiBuffer);
       this._setTune({...tuneArgs, resolve, reject});
-    }
-    else {
-      this.createMidiBuffer().then((response) => {
-        debug(`creating new midiBuffer instance`, this.midiBuffer);
-        this._setTune({...tuneArgs, resolve, reject});
-      }).catch(reject);
-    }
+    }).catch(reject);
   });
 };
 
-//a tuning change plays the same notes, so the rendered tune and the midi buffer can be kept
-function shouldReuseInstances(calledFrom, from = ["tuning"]) {
-  return from.includes(calledFrom);
-}
-
-ABCPlayer.prototype._setTune = function _setTune({calledFrom, userAction, onSuccess, onError, resolve, reject} = {}) {
+ABCPlayer.prototype._setTune = function _setTune({calledFrom, onSuccess, onError, resolve, reject} = {}) {
   this.settingTuneStart(this.currentTuneIndex);
-  if (this.haltSetTuneEnabled && this.shouldHaltSetTune) {
-    this.settingTuneFinish();
-    return resolve();
-  }
-  this.synthControl?.setTune?.(this.audioParams.visualObj, userAction, this.audioParams.options).then((response) => {
+  //The audio of the tune (a buffer of all of it, tens of megabytes) is not made here but when play is pressed
+  //(the synth controller makes it then), so changing the tune, or its tempo, is light.
+  this.synthControl?.setTune?.(this.audioParams.visualObj, false, this.audioParams.options).then((response) => {
     debug("setTune 1:", response);
     //if its called by anything other than  tempo
     this.setCurrentSongNoteSequence({visualObj: this.audioParams.visualObj,
@@ -1838,6 +2063,22 @@ noteDiv;
   }
 };
 
+//the number of beats in a tune, counted the way the synth's timer counts them, so it is known before playing
+function countBeats(visualObj) {
+  try {
+    const subdivisions = 2; //CursorControl.beatSubdivisions
+    //the tempo the synth controller derives from the tune, so the timings are the same as when it plays
+    const qpm = Math.round((visualObj.getBeatsPerMeasure() / visualObj.millisecondsPerMeasure()) * 60000);
+    visualObj.setTiming(qpm);
+    const { noteTimings } = visualObj;
+    if (!noteTimings || !noteTimings.length) return 0;
+    const lastMoment = noteTimings[noteTimings.length - 1].milliseconds;
+    return Math.round(lastMoment / (1000 / (qpm / 60) / subdivisions)) / subdivisions;
+  } catch (err) {
+    return 0;
+  }
+}
+
 function CursorControl({
   onBeatChange,
   playerInstance,
@@ -1846,8 +2087,11 @@ function CursorControl({
   const shouldShowSheetMusic = playerInstance?.playerOptions?.showSheetMusic;
   if (shouldShowSheetMusic) {
     self.onStart = onStart;
-    self.onFinished = onFinished;
   }
+  self.onFinished = function onFinishedPlaying() {
+    if (shouldShowSheetMusic) onFinished();
+    playerInstance?.showBeat?.(0); //back to the start when the tune ends
+  };
   self.beatSubdivisions = 2;
   self.onBeat = function(beatNumber = 0, totalBeats = 0, totalTime = 0) {
     if (onBeatChange) onBeatChange({beatNumber, totalBeats, totalTime});

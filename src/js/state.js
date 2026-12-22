@@ -1,5 +1,6 @@
 import config from "config";
 import utils from "./utils";
+import { disabledDronesToMask } from "./instruments/base";
 
 const {
   isNumber,
@@ -35,12 +36,9 @@ StateManagement.prototype.onAssessState = function onAssessState({playerInstance
     instrumentOptions,
     instrument,
     errorReloadCount,
-    isSettingTune,
     isEnabled,
     storage
   } = playerInstance;
-
-  if (isSettingTune?.call(playerInstance)) return debugAll(`Cannot modify state when setting tune`);
 
   if (changeSong && isNumber(currentTuneIndex)) {
     if (this.options?.player?.refreshWhenPossible) {
@@ -78,9 +76,16 @@ StateManagement.prototype.onAssessState = function onAssessState({playerInstance
 
     stateArray.push(["drs", isEnabled?.disableRepeatingSegments ? 1 : 0]);
     stateArray.push(["ddm", isEnabled?.disableDurationalMargins ? 1 : 0]);
-    if (instrument?.capabilities?.pluggableGroups) {
-      stateArray.push(["fgp", instrumentOptions?.isFirstGroupPlugged ? 1 : 0]);
-      stateArray.push(["sgp", instrumentOptions?.isSecondGroupPlugged ? 1 : 0]);
+    (instrument?.getPlugSlots?.() || []).forEach(({ param, plugged }) => {
+      stateArray.push([param, plugged ? 1 : 0]);
+    });
+    if (instrument?.capabilities?.drones) {
+      stateArray.push(["dro", instrumentOptions?.dronesOn === false ? 0 : 1]);
+      stateArray.push(["drd", disabledDronesToMask(instrumentOptions?.disabledDrones)]);
+      stateArray.push(["drt", isNumber(instrumentOptions?.droneTranspose) ? instrumentOptions.droneTranspose : 0]);
+      stateArray.push(["dre", instrumentOptions?.extraDroneOn ? 1 : 0]);
+      stateArray.push(["drm", instrumentOptions?.extraDroneMuted ? 1 : 0]);
+      stateArray.push(["drx", isNumber(instrumentOptions?.extraDroneTranspose) ? instrumentOptions.extraDroneTranspose : 0]);
     }
     if (isPositiveNumber(errorReloadCount)) {
       const errReload = parseInt(errorReloadCount, 10);

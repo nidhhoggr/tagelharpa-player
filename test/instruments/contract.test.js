@@ -1,7 +1,9 @@
+import Sackpipa from "../../src/js/instruments/sackpipa";
 import Tagelharpa from "../../src/js/instruments/tagelharpa";
 import Instrument from "../../src/js/instruments/base";
 import FakeInstrument from "../support/fakeInstrument";
-import { instrument as instrumentConfig } from "../../src/js/config/base";
+import instrumentConfig from "../support/sackpipaConfig";
+import { instrument as tagelharpaConfig } from "../../src/js/config/base";
 
 const pitchToNoteName = require("../../src/js/abcjs/src/synth/pitch-to-note-name");
 
@@ -13,7 +15,8 @@ class Whistle extends Instrument {
 }
 
 const implementations = {
-  "the tagelharpa": () => new Tagelharpa({ ...instrumentConfig, pitchToNoteName }),
+  "the sackpipa": () => new Sackpipa({ ...instrumentConfig, pitchToNoteName }),
+  "the tagelharpa": () => new Tagelharpa({ ...tagelharpaConfig, pitchToNoteName }),
   "a minimal subclass of the base": () => new Whistle(),
   "the fake instrument used in the player tests": () => new FakeInstrument(),
 };
@@ -40,7 +43,7 @@ describe.each(Object.entries(implementations))("%s is an instrument", (_name, ma
   test("answers the questions the player asks", () => {
     const inst = make();
     ["isPlayable", "getPeno", "getTuningKeyAbbr", "getTuningKeyByIndex", "setTuningKey",
-      "getCompatiblePitches", "getCompatibleNotes"].forEach((method) => {
+      "getCompatiblePitches", "getCompatibleNotes", "getPlugSlots", "getPlugs", "getPlugOptions"].forEach((method) => {
       expect(typeof inst[method]).toBe("function");
     });
     expect(typeof inst.isPlayable({ pitchIndex: 62 })).toBe("boolean");
@@ -66,7 +69,7 @@ describe.each(Object.entries(implementations))("%s is an instrument", (_name, ma
 });
 
 describe("instruments that are built on the base", () => {
-  test.each(["the tagelharpa", "a minimal subclass of the base"])("%s also has a pitch range and the extra-notes lookup", (name) => {
+  test.each(["the sackpipa", "the tagelharpa", "a minimal subclass of the base"])("%s also has a pitch range and the extra-notes lookup", (name) => {
     const inst = implementations[name]();
     expect(inst.pitchRange.min).toBeLessThanOrEqual(inst.pitchRange.max);
     expect(inst.getPeno({ pitchIndex: 1 })).toBeUndefined();

@@ -46,3 +46,10 @@ const abcPlayer = new ABCPlayer({
 abcPlayer.load().then(({player}) => {
   player.tooltipify();
 });
+
+//Keeps the app for offline use, and lets it be installed (the service worker is built by webpack in production)
+if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  });
+}

@@ -23,6 +23,13 @@ var instrumentIndexToName = require('./instrument-index-to-name');
 var downloadBuffer = require('./download-buffer');
 var placeNote = require('./place-note');
 
+// The audio of a tune is mixed in slices of at most this long, so that the page is not frozen while it is made.
+var MIX_SLICE_MS = 12;
+// Play can start when this much of the tune is mixed (the rest is mixed while it plays).
+var LEAD_SECONDS = 4;
+// When playing before the whole tune is mixed, this much is played at a time.
+var CHUNK_SECONDS = 3;
+
 // TODO-PER: remove the midi tests from here: I don't think the object can be constructed unless it passes.
 var notSupportedMessage = "MIDI is not supported in this browser.";
 
@@ -38,6 +45,9 @@ function CreateSynth() {
 	self.audioBuffers = []; // cache of the buffers so starting play can be fast.
 	self.duration = undefined; // the duration of the tune in seconds.
 	self.isRunning = false; // whether there is currently a sound buffer running.
+	self.readyFrames = 0; // how many samples of the audio are final: the rest of the tune is still being mixed.
+	self.isBuilt = false; // whether all of the tune is mixed.
+	self.chunkTimer = null; // the timer that schedules the next part, when playing before the whole tune is mixed.
 
 	// Load and cache all needed sounds
 	self.init = function(options) {
@@ -197,6 +207,9 @@ function CreateSynth() {
 
 			// There might be a previous run that needs to be turned off.
 			self.stop();
+			// Let go of the audio of the previous tune before the next is made: each is a stereo buffer of the
+			// whole tune (tens of megabytes), and holding both at once is what makes changing the tune heavy on phones.
+			self.audioBuffers = [];
 
 			var noteMapTracks = createNoteMap(self.flattened);
 			if (self.sequenceCallback)
@@ -217,30 +230,75 @@ function CreateSynth() {
 				});
 			});
 
-			// Now that we know what we are trying to create, construct the audio buffer by creating each sound and placing it.
-			var allPromises = [];
-			var audioBuffer = activeAudioContext().createBuffer(2, totalSamples, activeAudioContext().sampleRate);
-			for (var key2 = 0; key2 < Object.keys(uniqueSounds).length; key2++) {
-				var k = Object.keys(uniqueSounds)[key2];
-				var parts = k.split(":");
-        let volume = parts[2];
-        if (volume && typeof volume == "string" && volume == "true") volume = 127;
-        volume = parseInt(volume, 10);
-				parts = { instrument: parts[0], pitch: parseInt(parts[1],10), volume, len: parseFloat(parts[3]), pan: parseFloat(parts[4]), tempoMultiplier: parseFloat(parts[5])};
-				allPromises.push(placeNote(audioBuffer, activeAudioContext().sampleRate, parts, uniqueSounds[k]));
-			}
+			// Now that we know what we are trying to create, construct the audio buffer: make the sound of each note, then
+			// place them where they are played.
+			var sampleRate = activeAudioContext().sampleRate;
+			var audioBuffer = activeAudioContext().createBuffer(2, totalSamples, sampleRate);
+			var channels = [audioBuffer.getChannelData(0), audioBuffer.getChannelData(1)];
 			self.audioBuffers = [audioBuffer];
+			self.readyFrames = 0;
+			self.isBuilt = false;
+
+			var soundKeys = Object.keys(uniqueSounds);
+			var renders = soundKeys.map(function(k) {
+				var parts = k.split(":");
+				var volume = parts[2];
+				if (volume && typeof volume == "string" && volume == "true") volume = 127;
+				volume = parseInt(volume, 10);
+				parts = { instrument: parts[0], pitch: parseInt(parts[1],10), volume, len: parseFloat(parts[3]), pan: parseFloat(parts[4]), tempoMultiplier: parseFloat(parts[5])};
+				return placeNote.render(sampleRate, parts);
+			});
 
 			if (self.debugCallback) {
-				self.debugCallback("sampleRate = " + activeAudioContext().sampleRate);
+				self.debugCallback("sampleRate = " + sampleRate);
 				self.debugCallback("totalSamples = " + totalSamples);
-				self.debugCallback("creationTime = " + Math.floor((activeAudioContext().currentTime - startTime)*1000) + "ms");
 			}
-			Promise.all(allPromises).then(function() {
+
+			var isResolved = false;
+			var done = function() {
+				if (isResolved) return;
+				isResolved = true;
 				resolve({
 					status: "ok",
 					seconds: 0
 				});
+			};
+
+			Promise.all(renders).then(function(rendered) {
+				// Everything that is placed, in the order it is played
+				var placements = [];
+				soundKeys.forEach(function(k, index) {
+					if (!rendered[index]) return;
+					var tempo = parseFloat(k.split(":")[5]);
+					uniqueSounds[k].forEach(function(start) {
+						placements.push({ start: Math.floor(start * tempo * sampleRate), note: rendered[index] });
+					});
+				});
+				placements.sort(function(a, b) { return a.start - b.start; });
+
+				var next = 0;
+				var mixSlice = function() {
+					// Made over, or let go of (the audio of the tune is let go of when another is set): stop here.
+					if (self.audioBuffers[0] !== audioBuffer)
+						return done();
+					var sliceEnd = Date.now() + MIX_SLICE_MS;
+					while (next < placements.length && Date.now() < sliceEnd) {
+						placeNote.mix(channels, placements[next].note, placements[next].start);
+						next++;
+					}
+					// Notes are only ever added from their start on, so up to the start of the next one is final.
+					self.readyFrames = next < placements.length ? placements[next].start : totalSamples;
+					if (next >= placements.length) {
+						self.isBuilt = true;
+						if (self.debugCallback)
+							self.debugCallback("creationTime = " + Math.floor((activeAudioContext().currentTime - startTime)*1000) + "ms");
+						return done();
+					}
+					if (self.readyFrames >= LEAD_SECONDS * sampleRate)
+						done();
+					setTimeout(mixSlice, 0);
+				};
+				mixSlice();
 			});
 		});
 	};
@@ -341,6 +399,7 @@ function CreateSynth() {
 	self.stop = function() {
 		self.isRunning = false;
 		self.pausedTimeSec = undefined;
+		clearTimeout(self.chunkTimer);
 		self.directSource.forEach(function(source) {
 			try {
 				source.stop();
@@ -376,19 +435,73 @@ function CreateSynth() {
 	self._kickOffSound = function(seconds) {
 		self.isRunning = true;
 		self.directSource = [];
-		self.audioBuffers.forEach(function(audioBuffer, trackNum) {
-			self.directSource[trackNum] = activeAudioContext().createBufferSource(); // creates a sound source
-			self.directSource[trackNum].buffer = audioBuffer; // tell the source which sound to play
-			self.directSource[trackNum].connect(activeAudioContext().destination); // connect the source to the context's destination (the speakers)
-		});
-		self.directSource.forEach(function(source) {
-			source.start(0, seconds);
-		});
-		if (self.onEnded) {
-			self.directSource[0].onended = function () {
-				self.onEnded(self.callbackContext);
-			};
+		if (self.isBuilt || self.audioBuffers.length !== 1) {
+			self.audioBuffers.forEach(function(audioBuffer, trackNum) {
+				self.directSource[trackNum] = activeAudioContext().createBufferSource(); // creates a sound source
+				self.directSource[trackNum].buffer = audioBuffer; // tell the source which sound to play
+				self.directSource[trackNum].connect(activeAudioContext().destination); // connect the source to the context's destination (the speakers)
+			});
+			self.directSource.forEach(function(source) {
+				source.start(0, seconds);
+			});
+			if (self.onEnded) {
+				self.directSource[0].onended = function () {
+					self.onEnded(self.callbackContext);
+				};
+			}
+		} else {
+			self._playWhileMixing(seconds);
 		}
+	};
+
+	// The tune is not all mixed yet, so the part that is is played, a little at a time, from copies (a source that is
+	// playing from a buffer that is still being written to is not something to rely on). Each part is started where the
+	// one before it ends, and the next is made while the one before it plays.
+	self._playWhileMixing = function(seconds) {
+		var ctx = activeAudioContext();
+		var audioBuffer = self.audioBuffers[0];
+		var sampleRate = audioBuffer.sampleRate;
+		var position = Math.floor(seconds * sampleRate);
+		var when = ctx.currentTime;
+		var sources = [];
+		self.directSource = sources;
+
+		var playNext = function() {
+			if (self.directSource !== sources || self.audioBuffers[0] !== audioBuffer)
+				return; // stopped, or another tune
+			var source = ctx.createBufferSource();
+			source.connect(ctx.destination);
+			if (self.isBuilt) {
+				// The rest is all there: play it from the buffer.
+				// (or, if it was all played, an instant of silence, which ends when the last part does)
+				source.buffer = position < audioBuffer.length ? audioBuffer : ctx.createBuffer(2, 1, sampleRate);
+				source.start(Math.max(when, ctx.currentTime), position < audioBuffer.length ? position / sampleRate : 0);
+				if (self.onEnded) {
+					source.onended = function () {
+						self.onEnded(self.callbackContext);
+					};
+				}
+				sources.push(source);
+				return;
+			}
+			var end = Math.min(self.readyFrames, position + Math.floor(CHUNK_SECONDS * sampleRate), audioBuffer.length);
+			if (end - position < sampleRate * 0.1) {
+				// Not mixed far enough yet
+				self.chunkTimer = setTimeout(playNext, 25);
+				return;
+			}
+			var part = ctx.createBuffer(2, end - position, sampleRate);
+			for (var ch = 0; ch < 2; ch++)
+				part.copyToChannel(audioBuffer.getChannelData(ch).subarray(position, end), ch);
+			source.buffer = part;
+			source.start(Math.max(when, ctx.currentTime));
+			sources.push(source);
+			when = Math.max(when, ctx.currentTime) + part.duration;
+			position = end;
+			// Make the next part when this one is about to need it
+			self.chunkTimer = setTimeout(playNext, Math.max(0, (when - ctx.currentTime - 1.5) * 1000));
+		};
+		playNext();
 	};
 }
 

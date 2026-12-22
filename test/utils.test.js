@@ -141,33 +141,69 @@ describe("clickBinder", () => {
     const el = fakeEl();
     const eventCb = jest.fn();
     clickBinder({ el, eventCb });
-    expect(el.handlers.mousedown).toBeUndefined();
-    el.fire("mousedown");
+    expect(el.handlers.pointerdown).toBeUndefined();
+    el.fire("pointerdown");
     jest.advanceTimersByTime(2000);
     expect(eventCb).not.toHaveBeenCalled();
   });
 
-  test("with repeat, holding calls eventCb(5) every 333ms until the mouse is released", () => {
+  test("with repeat, nothing happens until the button has been held a moment, then eventCb(1) repeats until it is released", () => {
     const el = fakeEl();
     const eventCb = jest.fn();
     clickBinder({ el, eventCb, repeat: true });
-    el.fire("mousedown");
-    jest.advanceTimersByTime(1000);
-    expect(eventCb.mock.calls).toEqual([[5], [5], [5]]);
-    el.fire("mouseup");
+    el.fire("pointerdown");
+    jest.advanceTimersByTime(399);
+    expect(eventCb).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1 + 120 * 3);
+    expect(eventCb.mock.calls).toEqual([[1], [1], [1]]);
+    el.fire("pointerup");
     jest.advanceTimersByTime(2000);
     expect(eventCb).toHaveBeenCalledTimes(3);
   });
 
-  test("with repeat, leaving the element stops it and a second mousedown does not stack intervals", () => {
+  test("with repeat, a long hold ramps up to steps of 5", () => {
     const el = fakeEl();
     const eventCb = jest.fn();
     clickBinder({ el, eventCb, repeat: true });
-    el.fire("mousedown");
-    el.fire("mousedown");
-    jest.advanceTimersByTime(333);
+    el.fire("pointerdown");
+    jest.advanceTimersByTime(400 + 120 * 12);
+    expect(eventCb.mock.calls.map(([by]) => by)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 5]);
+  });
+
+  test("a quick click before the hold starts is one step and starts no repeating", () => {
+    const el = fakeEl();
+    const eventCb = jest.fn();
+    clickBinder({ el, eventCb, repeat: true });
+    el.fire("pointerdown");
+    jest.advanceTimersByTime(100);
+    el.fire("pointerup");
+    el.fire("click");
+    jest.advanceTimersByTime(2000);
+    expect(eventCb.mock.calls).toEqual([[]]);
+  });
+
+  test("the click that ends a hold that repeated is not one more step, but the next click is", () => {
+    const el = fakeEl();
+    const eventCb = jest.fn();
+    clickBinder({ el, eventCb, repeat: true });
+    el.fire("pointerdown");
+    jest.advanceTimersByTime(400 + 120 * 2);
+    el.fire("pointerup");
+    el.fire("click");
+    expect(eventCb).toHaveBeenCalledTimes(2);
+    el.fire("click");
+    expect(eventCb).toHaveBeenCalledTimes(3);
+  });
+
+  test("with repeat, leaving the element stops it and a second press does not stack timers", () => {
+    const el = fakeEl();
+    const eventCb = jest.fn();
+    clickBinder({ el, eventCb, repeat: true });
+    el.fire("pointerdown");
+    el.fire("pointerdown");
+    jest.advanceTimersByTime(400 + 120);
     expect(eventCb).toHaveBeenCalledTimes(1);
-    el.fire("mouseleave");
+    el.fire("pointerleave");
     jest.advanceTimersByTime(2000);
     expect(eventCb).toHaveBeenCalledTimes(1);
   });

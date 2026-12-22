@@ -1,0 +1,18 @@
+{
+  "name": "Tagelharpa Tune Player",
+  "short_name": "Tagelharpa",
+  "description": "Play ABC tunes with the note positions on the strings, tempo and transposition on a virtual tagelharpa.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#14261F",
+  "theme_color": "#14261F",
+  "categories": ["music", "education"],
+  "icons": [
+    { "src": "images/content/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "images/content/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "images/content/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

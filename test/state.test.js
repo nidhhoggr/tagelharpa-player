@@ -19,14 +19,16 @@ function assess(instrument) {
   return Object.fromEntries(written);
 }
 
-describe("onAssessState and the plug groups", () => {
-  test("fgp and sgp are saved for an instrument with pluggable groups", () => {
-    const state = assess({ capabilities: { pluggableGroups: true } });
+describe("onAssessState and the plugs", () => {
+  test("each plug is saved by its own parameter", () => {
+    const state = assess({
+      getPlugSlots: () => [{ index: 0, param: "fgp", plugged: true }, { index: 1, param: "sgp", plugged: false }],
+    });
     expect(state).toMatchObject({ fgp: 1, sgp: 0, cci: 1, cti: 3, ct: 100 });
   });
 
   test("they are not saved for an instrument without", () => {
-    const state = assess({ capabilities: { pluggableGroups: false } });
+    const state = assess({ getPlugSlots: () => [] });
     expect(state).not.toHaveProperty("fgp");
     expect(state).not.toHaveProperty("sgp");
     expect(state).toMatchObject({ cci: 1, cti: 3, ct: 100 });

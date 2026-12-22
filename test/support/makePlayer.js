@@ -1,6 +1,6 @@
 import _ from "lodash";
 import ABCPlayer from "../../src/js/player";
-import Instrument from "../../src/js/instruments/tagelharpa";
+import Instrument from "../../src/js/instruments/sackpipa";
 import config from "./config";
 
 const pitchToNoteName = require("../../src/js/abcjs/src/synth/pitch-to-note-name");

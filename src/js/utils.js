@@ -68,27 +68,40 @@ export default function({from} = {}) {
       if (!results[2]) return '';
       return decodeURIComponent(results[2].replace(/\+/g, " "));
     },
-    //repeat: keep calling eventCb(5) every 333ms while the mouse is held down (opt-in)
-    clickBinder: function clickBinder({el, selector, eventCb, eventName = "click", repeat = false}) {
+    //repeat: after the button has been held for repeatDelay, keep calling eventCb every repeatEvery while it is
+    //held (opt-in). It calls eventCb(1) at first and eventCb(5) once it has been held for a while, so a
+    //long hold covers a wide range quickly. The click that ends a hold that repeated is swallowed.
+    clickBinder: function clickBinder({el, selector, eventCb, eventName = "click", repeat = false, repeatDelay = 400, repeatEvery = 120, rampAfter = 10}) {
       if (!el) el = dQ(selector);
       if (!el) return debugErr(`Could not get element from selector: ${selector}`);
-      el.addEventListener(eventName, (e) => {
+      let repeated = false;
+      el.addEventListener(eventName, () => {
+        if (repeated) {
+          repeated = false;
+          return;
+        }
         eventCb();
       });
       if (!repeat) return;
-      let pressHoldInterval;
-      el.addEventListener("mousedown", (e) => {
-        clearInterval(pressHoldInterval);
-        pressHoldInterval = setInterval(() => {
-          eventCb(5);
-        }, 333);
+      let delayTimer;
+      let interval;
+      const release = () => {
+        clearTimeout(delayTimer);
+        clearInterval(interval);
+      };
+      el.addEventListener("pointerdown", () => {
+        release();
+        repeated = false;
+        delayTimer = setTimeout(() => {
+          let ticks = 0;
+          repeated = true;
+          interval = setInterval(() => {
+            ticks += 1;
+            eventCb(ticks > rampAfter ? 5 : 1);
+          }, repeatEvery);
+        }, repeatDelay);
       });
-      el.addEventListener("mouseleave", () => {
-        clearInterval(pressHoldInterval);
-      });
-      el.addEventListener("mouseup", () => {
-        clearInterval(pressHoldInterval);
-      });
+      ["pointerup", "pointerleave", "pointercancel"].forEach((name) => el.addEventListener(name, release));
     },
     simulateClick: function simulateClick(elem) {
       // Create our event (with options)
