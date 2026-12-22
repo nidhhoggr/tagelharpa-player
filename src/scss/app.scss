@@ -1115,6 +1115,67 @@ span.extraDroneUp {
   }
 }
 
+//The note diagram of the other tunings of the tagelharpa, made like gcg's from the pitches of the open
+//strings (lowest first). Each note is on the string below it, at the fret that is its distance from that
+//string's open note, so a string's own note is shown stopped on the string under it (and the lowest
+//string's, open). Each is named for its tuning, as getTuningAbbr in instruments/tagelharpa.js has it.
+$tagelharpa-diagram-lefts: 71px, 44px, 17px;
+$tagelharpa-diagram-tops: (0: -40px, 1: 0px, 2: 52px, 3: 104px, 4: 150px, 5: 195px, 6: 240px, 7: 280px, 8: 319px, 9: 357px, 10: 395px, 11: 432px, 12: 470px);
+$tagelharpa-diagram-tops-highest: map-merge($tagelharpa-diagram-tops, (6: 239px, 7: 279px)); //as in gcg, a pixel up
+
+@mixin tagelharpa-tuning-diagram($open-0, $open-1, $open-2) {
+  background-image: none;
+  background-repeat: no-repeat;
+  min-height: 600px;
+  line-height: 50px;
+  color: #000;
+  font-weight: bold;
+  font-size: 32px;
+  width: 120px;
+  display: inline-block;
+
+  &.unplayable-note:before {
+    display: none;
+  }
+
+  @for $pitch from $open-0 through $open-2 + 12 {
+    $string: if($pitch > $open-2, 3, if($pitch > $open-1, 2, 1));
+    $open: nth(($open-0, $open-1, $open-2), $string);
+    &.playable_pitch-#{$pitch}:before {
+      left: nth($tagelharpa-diagram-lefts, $string) !important;
+      top: map-get(if($string == 3, $tagelharpa-diagram-tops-highest, $tagelharpa-diagram-tops), $pitch - $open) !important;
+    }
+  }
+}
+
+.playable_tuning-dad {
+  @include tagelharpa-tuning-diagram(50, 57, 62);
+}
+
+.playable_tuning-cgc {
+  @include tagelharpa-tuning-diagram(48, 55, 60);
+}
+
+.playable_tuning-bfsb {
+  @include tagelharpa-tuning-diagram(47, 54, 59);
+}
+
+.playable_tuning-beb {
+  @include tagelharpa-tuning-diagram(59, 64, 71);
+}
+
+.playable_tuning-asdsas {
+  @include tagelharpa-tuning-diagram(58, 63, 70);
+}
+
+.playable_tuning-ada {
+  @include tagelharpa-tuning-diagram(57, 62, 69);
+}
+
+.playable_tuning-gscsgs {
+  @include tagelharpa-tuning-diagram(56, 61, 68);
+}
+
 .btn {
   cursor: pointer;
   display: inline-block;

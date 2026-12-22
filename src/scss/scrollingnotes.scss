@@ -635,3 +635,72 @@ main.mobile {
     background-position: -1302px 0px;
   }
 }
+
+//The scrolling notes of the other tunings of the tagelharpa, made like gcg's from the pitches of the open
+//strings (lowest first): each note is the fret, on the string below it, that fretboard.png has at the
+//x of the map below (a string's own note is shown on the string under it, as in the note diagram).
+//The cells for frets 6 and 7 of the lowest string (the fifth to the next string in DAD, CGC and BF#B)
+//are at the end of the image.
+$tagelharpa-frets: (
+  1: (0: 0, 1: 46, 2: 94, 3: 140, 4: 186, 5: 231, 6: 1356, 7: 1404),
+  2: (1: 350, 2: 395, 3: 442, 4: 485, 5: 534, 6: 605, 7: 652),
+  3: (1: 744, 2: 790, 3: 836, 4: 908, 5: 954, 6: 1000, 7: 1046, 8: 1092, 9: 1138, 10: 1210, 11: 1256, 12: 1302)
+);
+
+@mixin tagelharpa-tuning-scrolling-notes($open-0, $open-1, $open-2) {
+  background-image: none;
+  background-repeat: no-repeat;
+  background-color: #7e9fb58a;
+  height: 170px;
+
+  section {
+    margin: 0px 5px 0px 5px;
+    &.firstScrollingNote {
+      height: 100px;
+      width: 400px;//may be overridden by directive above
+      background-color: #3e3e3e;
+    }
+  }
+  .currentNote {
+    border-left: 5px solid #fbc500;
+    border-right: 5px solid #fbc500;
+    width: 57px !important;
+  }
+
+  @for $pitch from $open-0 through $open-2 + 12 {
+    $string: if($pitch > $open-2, 3, if($pitch > $open-1, 2, 1));
+    $open: nth(($open-0, $open-1, $open-2), $string);
+    .playable_pitch-#{$pitch} {
+      @include pn;
+      background-position: -#{map-get(map-get($tagelharpa-frets, $string), $pitch - $open)}px 0px;
+    }
+  }
+}
+
+.scrolling_notes-playable_tuning-dad {
+  @include tagelharpa-tuning-scrolling-notes(50, 57, 62);
+}
+
+.scrolling_notes-playable_tuning-cgc {
+  @include tagelharpa-tuning-scrolling-notes(48, 55, 60);
+}
+
+.scrolling_notes-playable_tuning-bfsb {
+  @include tagelharpa-tuning-scrolling-notes(47, 54, 59);
+}
+
+.scrolling_notes-playable_tuning-beb {
+  @include tagelharpa-tuning-scrolling-notes(59, 64, 71);
+}
+
+.scrolling_notes-playable_tuning-asdsas {
+  @include tagelharpa-tuning-scrolling-notes(58, 63, 70);
+}
+
+.scrolling_notes-playable_tuning-ada {
+  @include tagelharpa-tuning-scrolling-notes(57, 62, 69);
+}
+
+.scrolling_notes-playable_tuning-gscsgs {
+  @include tagelharpa-tuning-scrolling-notes(56, 61, 68);
+}

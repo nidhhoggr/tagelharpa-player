@@ -1,5 +1,8 @@
 import _ from "lodash";
-import Instrument, { possibleTunings } from "../../src/js/instruments/tagelharpa";
+import fs from "fs";
+import path from "path";
+import Instrument, { possibleTunings, TUNINGS, getTuningAbbr } from "../../src/js/instruments/tagelharpa";
+import { noteNameToPitch } from "folktabs-core/src/js/instruments/base";
 import { instrument as instrumentConfig } from "../../src/js/config/base";
 
 const pitchToNoteName = require("folktabs-core/src/js/abcjs/src/synth/pitch-to-note-name");
@@ -8,9 +11,10 @@ const make = (overrides = {}) => new Instrument({ ...instrumentConfig, pitchToNo
 const fakeSong = (pitches) => ({ getDistinctPitches: () => pitches });
 
 describe("the tagelharpa", () => {
-  test("has one tuning", () => {
-    expect(possibleTunings).toEqual(["gCG"]);
+  test("starts in gCG, the first of its tunings", () => {
+    expect(possibleTunings[0]).toBe("gCG");
     expect(make().tuningKey).toBe("gCG");
+    expect(make().tuningKeyIndex).toBe(0);
   });
 
   test("plays the chromatic range G (55) to G (79)", () => {
@@ -55,12 +59,113 @@ describe("the tagelharpa", () => {
     expect(inst.getPlayableNotes({ pitchesOnly: true })).toContain(81);
   });
 
-  test("setting the only tuning is a no-op, an unknown tuning is ignored", () => {
+  test("setting the tuning it is in is a no-op, an unknown tuning is ignored", () => {
     const inst = make();
     inst.setTuningKey("gCG");
     expect(inst.tuningKeyIndex).toBe(0);
     inst.setTuningKey("nope");
     expect(inst.tuningKey).toBe("gCG");
+  });
+});
+
+describe("the tunings of the tagelharpa", () => {
+  const scss = (file) => fs.readFileSync(path.join(__dirname, "../../src/scss", file), "utf8");
+  const inTuning = (key) => make({ tuningKeyIndex: possibleTunings.indexOf(key) });
+
+  test("are the ones of the list, with gCG first", () => {
+    expect(possibleTunings).toEqual(["gCG", "DAD", "CGC", "BF#B", "BEB", "A#D#A#", "ADA", "G#C#G#"]);
+  });
+
+  test("tune the strings to the notes of their names", () => {
+    expect(TUNINGS).toEqual({
+      gCG: ["G3", "C4", "G4"],
+      DAD: ["D3", "A3", "D4"],
+      CGC: ["C3", "G3", "C4"],
+      "BF#B": ["B2", "F#3", "B3"],
+      BEB: ["B3", "E4", "B4"],
+      "A#D#A#": ["A#3", "D#4", "A#4"],
+      ADA: ["A3", "D4", "A4"],
+      "G#C#G#": ["G#3", "C#4", "G#4"],
+    });
+  });
+
+  test("the lowering and raising buttons go down and up in pitch, all the way round", () => {
+    const lowest = possibleTunings.map((key) => make({ tuningKeyIndex: possibleTunings.indexOf(key) }))
+      .map((inst) => _.min(inst.getPlayableNotes({ pitchesOnly: true })));
+    //lowering goes to the next tuning (and from the last back to the first), so each is a lower one, but for the one wrap
+    const steps = lowest.map((pitch, i) => lowest[(i + 1) % lowest.length] - pitch);
+    expect(steps.filter((step) => step > 0)).toHaveLength(1);
+    expect(steps.reduce((sum, step) => sum + step, 0)).toBe(0);
+  });
+
+  test.each(possibleTunings)("%s plays the chromatic range from its lowest string to an octave above its highest", (key) => {
+    const inst = inTuning(key);
+    const [low, , high] = TUNINGS[key].map(noteNameToPitch);
+    const pitches = inst.getPlayableNotes({ pitchesOnly: true }).sort((a, b) => a - b);
+    expect(inst.tuningKey).toBe(key);
+    expect(pitches).toEqual(_.range(low, high + 13));
+    expect(inst.pitchRange).toEqual({ min: low, max: high + 12, total: high + 12 - low });
+    expect(inst.getPlayableNotes({ notesOnly: true })).toHaveLength(12);
+  });
+
+  test.each(possibleTunings)("%s has the open strings of its tuning as its drones", (key) => {
+    const inst = inTuning(key);
+    expect(inst.getDroneNotes()).toEqual(TUNINGS[key]);
+    expect(inst.getDrones().map(({ name }) => name)).toEqual(TUNINGS[key]);
+  });
+
+  test("the tunings share no css class, and each has a style in the note diagram and the scrolling notes", () => {
+    const abbrs = possibleTunings.map(getTuningAbbr);
+    expect(_.uniq(abbrs)).toHaveLength(possibleTunings.length);
+    possibleTunings.forEach((key) => {
+      const abbr = getTuningAbbr(key);
+      expect(inTuning(key).getTuningKeyAbbr()).toBe(abbr);
+      expect(abbr).toMatch(/^[a-z]+$/);
+      expect(scss("app.scss")).toMatch(new RegExp(`\\.playable_tuning-${abbr} \\{`));
+      expect(scss("scrollingnotes.scss")).toMatch(new RegExp(`\\.scrolling_notes-playable_tuning-${abbr} \\{`));
+    });
+    expect(getTuningAbbr("BF#B")).toBe("bfsb");
+    expect(getTuningAbbr("nope")).toBeUndefined();
+    expect(inTuning("gCG").getTuningKeyAbbr()).toBe("gcg");
+  });
+
+  test("a tuning is a note moved from another: the shifted ones are gCG up by semitones", () => {
+    const shifts = { "G#C#G#": 1, ADA: 2, "A#D#A#": 3, BEB: 4 };
+    _.forEach(shifts, (shift, key) => {
+      const pitches = _.flatten(_.values(inTuning(key).getTuningNotes())).sort((a, b) => a - b);
+      expect(pitches).toEqual(_.range(55 + shift, 80 + shift));
+    });
+  });
+
+  test("a tune that does not fit one tuning is incompatible there, and fits the next", () => {
+    const song = fakeSong([52, 60, 76]);
+    expect(inTuning("gCG").getCompatiblePitches({ abcSong: song }).incompatible).toEqual([52]);
+    expect(inTuning("CGC").getCompatiblePitches({ abcSong: song }).incompatible).toEqual([76]);
+    expect(inTuning("DAD").getCompatiblePitches({ abcSong: song }).incompatible).toEqual([76]);
+    expect(inTuning("BF#B").getCompatiblePitches({ abcSong: song }).incompatible).toEqual([76]);
+  });
+
+  test("switching tuning moves the range and the drones", () => {
+    const inst = make();
+    inst.setTuningKey("DAD");
+    expect(inst.tuningKeyIndex).toBe(1);
+    expect(inst.pitchRange).toEqual({ min: 50, max: 74, total: 24 });
+    expect(inst.getDroneNoteNames()).toEqual(["D", "A", "D"]);
+    expect(inst.isPlayable({ pitchIndex: 50 })).toBe(true);
+    expect(inst.isPlayable({ pitchIndex: 75 })).toBe(false);
+    inst.setTuningKey("G#C#G#");
+    expect(inst.pitchRange).toEqual({ min: 56, max: 80, total: 24 });
+    expect(inst.getDroneNoteNames()).toEqual(["Ab", "Db", "Ab"]);
+  });
+
+  test("a note is on the string below it, wherever the strings are", () => {
+    const inst = inTuning("DAD"); //D3 (50), A3 (57), D4 (62)
+    const strings = [50, 56, 57, 58, 62, 63, 74].map((pitch) => inst.getStringOfPitch(pitch));
+    //open notes on their own strings by default
+    expect(strings).toEqual([0, 0, 1, 1, 2, 2, 2]);
+    inst.openNotesOnOwnString = false;
+    expect(inst.getStringOfPitch(57)).toBe(0);
+    expect(inst.getStringOfPitch(62)).toBe(1);
   });
 });
 

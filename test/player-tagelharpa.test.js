@@ -6,7 +6,7 @@ import { instrument as tagelharpaConfig } from "../src/js/config/base";
 describe("a player with the tagelharpa", () => {
   const pitchToNoteName = require("folktabs-core/src/js/abcjs/src/synth/pitch-to-note-name");
 
-  //the tagelharpa has one tuning and neither plugs nor drones
+  //the tagelharpa has eight tunings, and no plugs
   function playerWithTagelharpa() {
     const player = makePlayer();
     player.instrument = new Tagelharpa({ ...tagelharpaConfig, pitchToNoteName });
@@ -16,21 +16,26 @@ describe("a player with the tagelharpa", () => {
     return player;
   }
 
-  test("tuningDown and tuningUp wrap onto the only tuning", () => {
+  test("tuningDown goes through the tunings and wraps to the first, tuningUp goes back the other way", () => {
     const player = playerWithTagelharpa();
-    for (let i = 0; i < 3; i++) {
-      player.tuningDown();
-      player.tuningUp();
-    }
-    expect(player.instrument.possibleTunings).toEqual(["gCG"]);
+    const { possibleTunings } = player.instrument;
+    expect(possibleTunings).toHaveLength(8);
+    for (let i = 0; i < possibleTunings.length; i++) player.tuningDown();
+    expect(player._updateTuning.mock.calls.map(([index]) => index)).toEqual([1, 2, 3, 4, 5, 6, 7, 0]);
     expect(player.instrument.tuningKey).toBe("gCG");
-    expect(player.instrument.tuningKeyIndex).toBe(0);
-    expect(player._updateTuning.mock.calls.map(([index]) => index)).toEqual([0, 0, 0, 0, 0, 0]);
+    player._updateTuning.mockClear();
+    for (let i = 0; i < 3; i++) player.tuningUp();
+    expect(player._updateTuning.mock.calls.map(([index]) => index)).toEqual([7, 6, 5]);
+    expect(player.instrument.tuningKey).toBe("A#D#A#"); //wrapped under the first
   });
 
-  test("the pitch range stays G to G", () => {
+  test("the pitch range follows the tuning", () => {
     const player = playerWithTagelharpa();
-    player.tuningDown();
+    expect(player.instrument.pitchRange).toEqual({ min: 55, max: 79, total: 24 });
+    player.tuningDown(); //DAD
+    expect(player.instrument.tuningKey).toBe("DAD");
+    expect(player.instrument.pitchRange).toEqual({ min: 50, max: 74, total: 24 });
+    player.tuningUp();
     expect(player.instrument.pitchRange).toEqual({ min: 55, max: 79, total: 24 });
   });
 
