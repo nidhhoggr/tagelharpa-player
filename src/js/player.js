@@ -1569,6 +1569,7 @@ ABCPlayer.prototype._updateTuning = function updateTuning(tuningKeyIndex = 0, {f
     onSuccess: () => {
       debug(`Updated the tuning to ${tuningKeyIndex}`);
       this.updatePlugControls();
+      this.updateDroneControls(); //the drones, and what they are called, can be another's in each tuning
       if (isNumber(tuningKeyIndex) && tuningKeyIndex === this.currentSong?.original?.tuning) {
         delete this.onUnsetClientParamTuning;
         this.domBinding.unsetUrlTuning.hide();
