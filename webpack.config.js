@@ -24,6 +24,7 @@ const { CleanWebpackPlugin } = require('clean-webpack-plugin');
 const TerserPlugin = require('terser-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 const ImageMinPlugin = require('imagemin-webpack-plugin').default;
+const ServiceWorkerPlugin = require('./build/ServiceWorkerPlugin');
 
 let targetServerConfiguration = serverConfiguration.internal;
 
@@ -164,14 +165,29 @@ const config = function(env, args) {
             from: path.resolve(__dirname, 'src', 'images', 'content'),
             to: path.resolve(__dirname, 'dist', 'images', 'content'),
             toType: 'dir',
+            globOptions: { ignore: ['**/.*'] },
+          },
+          {
+            from: path.resolve(__dirname, 'src', 'manifest.webmanifest'),
+            to: path.resolve(__dirname, 'dist', 'manifest.webmanifest'),
+          },
+          {
+            from: path.resolve(__dirname, 'src', 'robots.txt'),
+            to: path.resolve(__dirname, 'dist', 'robots.txt'),
+          },
+          {
+            from: path.resolve(__dirname, 'src', 'sitemap.xml'),
+            to: path.resolve(__dirname, 'dist', 'sitemap.xml'),
           },
           {
             from: path.resolve(__dirname, 'src', 'fonts', 'midi-js-soundfonts'),
             to: path.resolve(__dirname, 'dist', 'midi-js-soundfonts'),
             toType: 'dir',
+            globOptions: { ignore: ['**/.*'] },
           },
         ],
       }),
+      new ServiceWorkerPlugin({ template: path.resolve(__dirname, 'src', 'sw.js') }),
     ],
     devtool: hasSourceMaps && "inline-source-map"
   };
