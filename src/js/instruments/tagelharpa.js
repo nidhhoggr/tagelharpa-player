@@ -1,10 +1,34 @@
 import _ from "lodash";
 import Instrument, { DRONE_STEP_SECONDS, DRONE_NOTE_SECONDS, noteNameToPitch } from "./base";
 
-export const possibleTunings = ["gCG"];
+//The tunings, by name, with the notes the three strings are tuned to, lowest first. Their order is the order
+//the tuning buttons go through them: Lower goes to the next one, Raise to the one before, both wrapping
+//around, so they run from the default (gCG, the first, which songs and urls count from) down in pitch,
+//and then on from the highest, which is where lowering the lowest lands.
+//  gCG, DAD, CGC and BF#B are G, D, C and B tuned a fourth and a fifth: from G the strings go up a fourth
+//  and then a fifth, from the others a fifth and then a fourth
+//  G#C#G#, ADA, A#D#A# and BEB are gCG moved up by one to four semitones
+export const TUNINGS = {
+  gCG: ["G3", "C4", "G4"],
+  DAD: ["D3", "A3", "D4"],
+  CGC: ["C3", "G3", "C4"],
+  "BF#B": ["B2", "F#3", "B3"],
+  BEB: ["B3", "E4", "B4"],
+  "A#D#A#": ["A#3", "D#4", "A#4"],
+  ADA: ["A3", "D4", "A4"],
+  "G#C#G#": ["G#3", "C#4", "G#4"],
+};
+export const possibleTunings = Object.keys(TUNINGS);
 
-//The open strings of the tagelharpa, lowest first: G3, C4 and G4
-export const OPEN_STRINGS = ["G3", "C4", "G4"];
+//The name of a tuning as a css class suffix ("BF#B" is "bfsb"): the note diagram and the scrolling notes
+//have a style for each, in app.scss and scrollingnotes.scss
+export const getTuningAbbr = (tuningKey) => (TUNINGS[tuningKey] ? tuningKey.toLowerCase().replace(/#/g, "s") : undefined);
+
+//The names the notes of a tuning are given, with a flat for a black key
+const NOTE_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+
+//The open strings of each tuning, by tuning index, as the drones of an instrument are given
+const openStringsByTuning = _.fromPairs(possibleTunings.map((key, index) => [index, TUNINGS[key]]));
 
 //What the strings that are not being played do (see addDronesToSequence):
 //  "others" the strings the melody is not on ring open, and stop while it is on them (the default)
@@ -43,13 +67,13 @@ function getOpenSpans({played, heard, total}) {
     .filter(([a, b]) => b > a));
 }
 
-//The tagelharpa (talharpa, jouhikko): a bowed lyre with a single tuning, played here as the
-//chromatic range G (55) to G (79), with no plug groups. All three strings are bowed at once, so
-//the strings that are not playing the melody sound as open drones: these are the drones of this
-//instrument, one for each string.
+//The tagelharpa (talharpa, jouhikko): a bowed lyre, played here as the chromatic range from its
+//lowest open string up an octave above its highest (G3 to G5 when it is tuned gCG), with no plug
+//groups. All three strings are bowed at once, so the strings that are not playing the melody sound
+//as open drones: these are the drones of this instrument, one for each string.
 export default class Tagelharpa extends Instrument {
   constructor({
-    dronesEnabled = OPEN_STRINGS,
+    dronesEnabled = openStringsByTuning,
     capabilities = {},
     openStringMode = "others",
     //which string plays a note that is also the open note of the next string up (C4 and G4): by default
@@ -77,12 +101,7 @@ export default class Tagelharpa extends Instrument {
   }
 
   getTuningKeyAbbr() {
-    switch (this.tuningKey) {
-      case "gCG":
-        return super.getTuningKeyAbbr();
-      default:
-        return "invalidTuningKey";
-    }
+    return getTuningAbbr(this.tuningKey) || "invalidTuningKey";
   }
 
   //The index of the string (0 is the lowest) that plays a pitch: the highest string whose open note is
@@ -143,39 +162,18 @@ export default class Tagelharpa extends Instrument {
     return sequence;
   }
 
+  //The notes of a tuning: every semitone from its lowest string to an octave above its highest, named
+  //with flats and with each pitch it has in that range ({"G": [55, 67, 79], "Ab": [56, 68], ...})
   getTuningNotes({tuningKey} = {}) {
     if (!tuningKey) tuningKey = this.tuningKey;
-    let notes = {};
-    switch (tuningKey) {
-      case "gCG": {
-        // 0 |  1  |  2  |  3  |  4  |  5  |  6  |  7  |  8  |  9  |  10 |  11 |  12 |
-        // G    Ab    A     Bb    B     C
-        // C    Db    D     Eb    E     F     Gb    G
-        // G    Ab    A     Bb    B     C     Db    D     Eb    E     F     Gb    G
-        //
-        // 0 |  1  |  2  |  3  |  4  |  5  |  6  |  7  |  8  |  9  |  10 |  11 |  12 |
-        // 55   56    57    58    59    60
-        // 60   61    62    63    64    65    66    67
-        // 67   68    69    70    71    72    73    74    75    76    77    78    79
-        notes = {
-          "G": [55, 67, 79],
-          "Ab": [56, 68],
-          "A": [57, 69],
-          "Bb": [58, 70],
-          "B": [59, 71],
-          "C": [60, 72],
-          "Db": [61, 73],
-          "D": [62, 74],
-          "Eb": [63, 75],
-          "E": [64, 76],
-          "F": [65, 77],
-          "Gb": [66, 78]
-        };
-        break;
-      }
-      default:
-        break;
-    }
+    const strings = TUNINGS[tuningKey];
+    if (!strings) return {};
+    const pitches = strings.map(noteNameToPitch);
+    const notes = {};
+    _.range(_.min(pitches), _.max(pitches) + 13).forEach((pitch) => {
+      const name = NOTE_NAMES[pitch % 12];
+      notes[name] = [...(notes[name] || []), pitch];
+    });
     return notes;
   }
 }
