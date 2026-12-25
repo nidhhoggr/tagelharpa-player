@@ -25,6 +25,9 @@
 /* Demo styles */
 @import 'scrollingnotes';
 
+//favorites, the filter and importing abc files (from folktabs-core)
+@import 'songlibrary';
+
 @mixin button-column { 
   display: flex;
   flex-direction: column;
