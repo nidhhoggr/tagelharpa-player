@@ -412,6 +412,7 @@ select {
     span.disablePageView,
     span.compatibility,
     span.editSong,
+    span.deleteSong,
     span.createSong {
       font-size: 0px !important;
       padding: 2px;
@@ -469,6 +470,9 @@ select {
     }
     span.editSong {
       background: url("../images/content/player/edit.svg") no-repeat;
+    }
+    span.deleteSong {
+      background: url("../images/content/player/delete.svg") no-repeat;
     }
     span.comp-incompatible {
       background-color: rgb(255 0 0 / 33%);
@@ -1210,6 +1214,9 @@ $tagelharpa-diagram-tops-highest: map-merge($tagelharpa-diagram-tops, (6: 239px,
   }
 }
 
+//the song editor: fits the screen, and its buttons stay in view (from folktabs-core)
+@import 'songeditor';
+
 .YtLiteLoader {
   margin-top: 60px;
   margin-bottom: 50px;
@@ -1230,3 +1237,6 @@ $tagelharpa-diagram-tops-highest: map-merge($tagelharpa-diagram-tops, (6: 239px,
   white-space: nowrap;
   border: 0;
 }
+
+//bigger targets for the controls on a touch screen (from folktabs-core)
+@import 'touch';
