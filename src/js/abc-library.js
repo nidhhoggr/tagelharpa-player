@@ -1,6 +1,6 @@
 import config from "config";
-import utils from "./utils";
-import { buildBundledTunes } from "./bundled-tunes";
+import utils from "folktabs-core/src/js/utils";
+import { buildBundledTunes } from "folktabs-core/src/js/bundled-tunes";
 
 const { debugErr } = utils({from: "songs"});
 

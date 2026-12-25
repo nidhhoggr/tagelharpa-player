@@ -4,19 +4,20 @@ import "../scss/app.scss";
 import config from "config";
 import tippy from 'tippy.js';
 import ldCover from "ldcover/dist/ldcv.min.js";
-import abcjs from "./abcjs";
-import "./abcjs/abcjs-audio.css";
-import "../scss/audio.css";
-import "../scss/vanilla-js-dropdown.css";
-import ABCSongs from "./songs";
-import ABCSong from "./song";
-import ABCPlayer from "./player";
-import Instrument from "./instruments/tagelharpa";
-import Storage from "./storage";
-import HPS from "./hps";
-import StateManagement from "./state";
+import abcjs from "folktabs-core/src/js/abcjs";
+import "folktabs-core/src/js/abcjs/abcjs-audio.css";
+import "folktabs-core/src/scss/audio.css";
+import "folktabs-core/src/scss/vanilla-js-dropdown.css";
+import ABCSongs from "folktabs-core/src/js/songs";
+import ABCSong from "folktabs-core/src/js/song";
+import ABCPlayer from "folktabs-core/src/js/player";
+import Storage from "folktabs-core/src/js/storage";
+import HPS from "folktabs-core/src/js/hps";
+import StateManagement from "folktabs-core/src/js/state";
 import "tippy.js/dist/tippy.css";
-import CustomSelect from "./vanilla-js-dropdown";
+import CustomSelect from "folktabs-core/src/js/vanilla-js-dropdown";
+import { bundledTunes } from "./abc-library";
+import Instrument from "./instruments/tagelharpa";
 import "ldcover/dist/ldcv.min.css";
 import "lite-youtube-embed/src/lite-yt-embed.css";
 import "lite-youtube-embed/src/lite-yt-embed.js";
@@ -26,7 +27,8 @@ const songs = new ABCSongs({
   ioc: {
     ABCSong,
     Storage,
-  }
+  },
+  bundledTunes,
 });
 const abcPlayer = new ABCPlayer({
   abcjs,

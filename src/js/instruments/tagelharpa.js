@@ -1,5 +1,5 @@
 import _ from "lodash";
-import Instrument, { DRONE_STEP_SECONDS, DRONE_NOTE_SECONDS, noteNameToPitch } from "./base";
+import Instrument, { DRONE_STEP_SECONDS, DRONE_NOTE_SECONDS, noteNameToPitch } from "folktabs-core/src/js/instruments/base";
 
 //The tunings, by name, with the notes the three strings are tuned to, lowest first. Their order is the order
 //the tuning buttons go through them: Lower goes to the next one, Raise to the one before, both wrapping

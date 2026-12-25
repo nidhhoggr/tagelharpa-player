@@ -1,11 +1,11 @@
-import Sackpipa from "../../src/js/instruments/sackpipa";
+import Sackpipa from "folktabs-core/src/js/instruments/sackpipa";
 import Tagelharpa from "../../src/js/instruments/tagelharpa";
-import Instrument from "../../src/js/instruments/base";
-import FakeInstrument from "../support/fakeInstrument";
+import Instrument from "folktabs-core/src/js/instruments/base";
+import FakeInstrument from "folktabs-core/test/support/fakeInstrument";
 import instrumentConfig from "../support/sackpipaConfig";
 import { instrument as tagelharpaConfig } from "../../src/js/config/base";
 
-const pitchToNoteName = require("../../src/js/abcjs/src/synth/pitch-to-note-name");
+const pitchToNoteName = require("folktabs-core/src/js/abcjs/src/synth/pitch-to-note-name");
 
 // What the player and songs rely on from any instrument. Every implementation has to pass this, so a
 // new one (the tagelharpa, the Great Highland Bagpipe) can be checked against it.
