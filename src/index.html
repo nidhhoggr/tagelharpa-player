@@ -68,6 +68,24 @@
             </div>
           </div>
           <select class="currentSong"></select>
+          <div class="songLibrary">
+            <div class="songLibraryBar">
+              <button type="button" class="favoriteToggle" aria-pressed="false" aria-label="Favorite" title="Add or remove this tune from your favorites">&#9734;</button>
+              <button type="button" class="songFilterToggle" title="Filter the tunes by name, key or favorites">Filter</button>
+              <button type="button" class="importFolder" title="Add the tunes of a folder of abc files">Import folder</button>
+              <button type="button" class="importFiles" title="Add the tunes of abc files">Import files</button>
+              <span class="songFilterCount" aria-live="polite"></span>
+            </div>
+            <div class="songFilter">
+              <input type="search" class="songFilterText" placeholder="Search by name" aria-label="Search the tunes by name" autocomplete="off">
+              <select class="songFilterKey" aria-label="Filter the tunes by key"><option value="">Any key</option></select>
+              <label class="songFilterFavoritesLabel"><input type="checkbox" class="songFilterFavorites"> Favorites</label>
+              <button type="button" class="songFilterClear">Clear</button>
+            </div>
+            <div class="importStatus" role="status"></div>
+            <input type="file" class="importFolderInput" webkitdirectory multiple hidden>
+            <input type="file" class="importFilesInput" accept=".abc" multiple hidden>
+          </div>
           <div class="beatAndKey">
             <span class="currentBeat">Beat <span class="fraction"><span class="numerator" style="width:5ch">0</span><span class="denominator">0</span></span></span>
             <span class="timeSignature">Time <span class="fraction"><span class="numerator">0</span><span class="denominator">0</span></span></span>
