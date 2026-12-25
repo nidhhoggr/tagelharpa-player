@@ -1,5 +1,5 @@
 import _ from "lodash";
-import Instrument, { DRONE_STEP_SECONDS, DRONE_NOTE_SECONDS, noteNameToPitch } from "./base";
+import Instrument, { DRONE_STEP_SECONDS, DRONE_NOTE_SECONDS, noteNameToPitch } from "folktabs-core/src/js/instruments/base";
 
 export const possibleTunings = ["gCG"];
 

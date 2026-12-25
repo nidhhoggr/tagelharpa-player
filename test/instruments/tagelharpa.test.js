@@ -2,7 +2,7 @@ import _ from "lodash";
 import Instrument, { possibleTunings } from "../../src/js/instruments/tagelharpa";
 import { instrument as instrumentConfig } from "../../src/js/config/base";
 
-const pitchToNoteName = require("../../src/js/abcjs/src/synth/pitch-to-note-name");
+const pitchToNoteName = require("folktabs-core/src/js/abcjs/src/synth/pitch-to-note-name");
 
 const make = (overrides = {}) => new Instrument({ ...instrumentConfig, pitchToNoteName, ...overrides });
 const fakeSong = (pitches) => ({ getDistinctPitches: () => pitches });

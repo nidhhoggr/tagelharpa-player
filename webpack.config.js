@@ -24,7 +24,7 @@ const { CleanWebpackPlugin } = require('clean-webpack-plugin');
 const TerserPlugin = require('terser-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 const ImageMinPlugin = require('imagemin-webpack-plugin').default;
-const ServiceWorkerPlugin = require('./build/ServiceWorkerPlugin');
+const ServiceWorkerPlugin = require('folktabs-core/build/ServiceWorkerPlugin');
 
 let targetServerConfiguration = serverConfiguration.internal;
 
@@ -59,7 +59,11 @@ const config = function(env, args) {
       rules: [
         {
           test: /\.scss$/,
-          use: ['style-loader', MiniCssExtractPlugin.loader, 'css-loader', 'postcss-loader', 'sass-loader'],
+          use: ['style-loader', MiniCssExtractPlugin.loader, 'css-loader', 'postcss-loader', {
+              loader: 'sass-loader',
+              // the shared styles are imported as 'base/vars' and so on
+              options: { sassOptions: { includePaths: [path.resolve(__dirname, 'node_modules', 'folktabs-core', 'src', 'scss')] } },
+            }],
         },
         {
           test: /\.css$/i,
@@ -67,7 +71,8 @@ const config = function(env, args) {
         },
         {
           test: /\.js$/,
-          exclude: /(node_modules|bower_components)/,
+          // folktabs-core is source, so it is compiled too
+          exclude: /(node_modules\/(?!folktabs-core)|bower_components)/,
           loader: 'babel-loader',
         },
         {
@@ -187,7 +192,7 @@ const config = function(env, args) {
           },
         ],
       }),
-      new ServiceWorkerPlugin({ template: path.resolve(__dirname, 'src', 'sw.js') }),
+      new ServiceWorkerPlugin({ template: require.resolve('folktabs-core/src/sw.js') }),
     ],
     devtool: hasSourceMaps && "inline-source-map"
   };
