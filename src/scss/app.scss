@@ -473,50 +473,6 @@ select {
       font-size: 36px;
       text-align: right;
     }
-    //fits the song to the tuning (see fit-controls.js), and keeps a copy of it once it has been changed
-    //Fit is centered on its own. Once Save shows, both sit at the bottom of the row, so the indicator that undoes a URL
-    //transposition (the trashcan at the top right of the row) is clear of them
-    span.saveFitted,
-    span.fitToTuning {
-      align-self: center;
-    }
-    &:has(.saveFitted:not([style*="display: none"])) span.saveFitted,
-    &:has(.saveFitted:not([style*="display: none"])) span.fitToTuning {
-      align-self: flex-end;
-      margin-bottom: -4px;
-    }
-    span.saveFitted {
-      cursor: pointer;
-      width: 40px;
-      height: 40px;
-      display: inline-block;
-      padding: 6px;
-      background: #fff url("../images/content/player/save.svg") no-repeat center / 24px;
-      border: 1px solid rgba(37, 122, 174, 0.4);
-      border-radius: 6px;
-      box-sizing: border-box;
-      &:hover {
-        background-color: rgba(37, 122, 174, 0.1);
-      }
-    }
-    span.fitToTuning {
-      cursor: pointer;
-      font-size: 16px;
-      min-height: 40px;
-      min-width: 40px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0 8px;
-      color: #257aae;
-      background: #fff;
-      border: 1px solid rgba(37, 122, 174, 0.4);
-      border-radius: 6px;
-      box-sizing: border-box;
-      &:hover {
-        background: rgba(37, 122, 174, 0.1);
-      }
-    }
     .buttons {
       @include button-column;
     }
@@ -1277,22 +1233,8 @@ $tagelharpa-diagram-tops-highest: map-merge($tagelharpa-diagram-tops, (6: 239px,
 //the groups of controls, which move to the next row a group at a time (from folktabs-core)
 @import 'controlgroups';
 
+//the Fit and Save buttons of the transposition controls (from folktabs-core)
+@import 'fit';
+
 //bigger targets for the controls on a touch screen (from folktabs-core)
 @import 'touch';
-
-//what the fit and save buttons did, for a few seconds
-.fitStatus {
-  position: fixed;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
-  max-width: 90vw;
-  padding: 8px 14px;
-  z-index: 1000;
-  color: #257aae;
-  background: #fff;
-  border: 1px solid rgba(37, 122, 174, 0.4);
-  border-radius: 6px;
-  box-shadow: 0 0 1rem rgba(0, 0, 0, 0.4);
-  font-size: 16px;
-}
