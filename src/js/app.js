@@ -18,7 +18,7 @@ import "tippy.js/dist/tippy.css";
 import CustomSelect from "folktabs-core/src/js/vanilla-js-dropdown";
 import { bundledTunes } from "./abc-library";
 import Instrument from "./instruments/tagelharpa";
-import { bindFitControls } from "./fit-controls";
+import { bindFitControls } from "folktabs-core/src/js/fit-controls";
 import "ldcover/dist/ldcv.min.css";
 import "lite-youtube-embed/src/lite-yt-embed.css";
 import "lite-youtube-embed/src/lite-yt-embed.js";
