@@ -18,6 +18,7 @@ import "tippy.js/dist/tippy.css";
 import CustomSelect from "folktabs-core/src/js/vanilla-js-dropdown";
 import { bundledTunes } from "./abc-library";
 import Instrument from "./instruments/tagelharpa";
+import { bindFitControls } from "./fit-controls";
 import "ldcover/dist/ldcv.min.css";
 import "lite-youtube-embed/src/lite-yt-embed.css";
 import "lite-youtube-embed/src/lite-yt-embed.js";
@@ -47,6 +48,8 @@ const abcPlayer = new ABCPlayer({
 });
 abcPlayer.load().then(({player}) => {
   player.tooltipify();
+  //Fit transposes the song to the tuning (in memory), and Save keeps a copy of it
+  bindFitControls({player});
 });
 
 //Keeps the app for offline use, and lets it be installed (the service worker is built by webpack in production)
