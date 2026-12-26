@@ -1,7 +1,7 @@
 import _ from "lodash";
 import fs from "fs";
 import path from "path";
-import Instrument, { possibleTunings, TUNINGS, getTuningAbbr } from "../../src/js/instruments/tagelharpa";
+import Instrument, { possibleTunings, TUNINGS, getTuningAbbr, RELEASE_SECONDS } from "../../src/js/instruments/tagelharpa";
 import { noteNameToPitch } from "folktabs-core/src/js/instruments/base";
 import { instrument as instrumentConfig } from "../../src/js/config/base";
 
@@ -190,6 +190,11 @@ describe("the open strings of the tagelharpa", () => {
     expect(inst.getDroneNotes()).toEqual(["G3", "C4", "G4"]);
     expect(inst.getDrones().map(({ pitch }) => pitch)).toEqual([55, 60, 67]);
     expect(inst.openStringMode).toBe("others");
+  });
+
+  test("its notes fade out quickly, as a bowed string's run into each other", () => {
+    expect(make().releaseSeconds).toBe(RELEASE_SECONDS);
+    expect(RELEASE_SECONDS).toBeLessThan(0.3);
   });
 
   test("the open notes are played open, on their own strings", () => {

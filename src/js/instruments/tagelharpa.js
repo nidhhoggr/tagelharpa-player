@@ -36,6 +36,9 @@ const openStringsByTuning = _.fromPairs(possibleTunings.map((key, index) => [ind
 //  "off"    no open strings
 export const OPEN_STRING_MODES = ["others", "all", "off"];
 
+//How long a note takes to fade out when its time is up (abcjs lets it ring for 0.3 seconds)
+export const RELEASE_SECONDS = 0.08;
+
 //An open string rings only for as long as it is open for, but a gap this short is not heard as one
 const MIN_OPEN_SECONDS = 0.08;
 
@@ -94,6 +97,8 @@ export default class Tagelharpa extends Instrument {
         ...capabilities,
       },
     });
+    //a bowed string's notes run into each other: they fade out quickly, not as abcjs's (0.3 seconds) lets them ring
+    this.releaseSeconds = RELEASE_SECONDS;
     this.openStringMode = OPEN_STRING_MODES.includes(openStringMode) ? openStringMode : "others";
     this.openNotesOnOwnString = !!openNotesOnOwnString;
     this.openStringsRingInRests = !!openStringsRingInRests;

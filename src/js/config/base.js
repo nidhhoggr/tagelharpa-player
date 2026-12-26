@@ -1,5 +1,5 @@
 export const _base = {
-  soundFontDir: "midi-js-soundfonts/FluidR3_GM/",
+  soundFontDir: "midi-js-soundfonts/Tagelharpa/",
   errorReloadLimit: 5,
   errorReloadResetDuration: 20000, //in milliseconds
   shouldDebug: true,
