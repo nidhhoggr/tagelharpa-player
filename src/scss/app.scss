@@ -89,12 +89,6 @@ main {
   max-width: 770px;
   margin: 0 auto;
 
-  //The row of notes is tens of thousands of pixels wide. A phone zooms its layout out to fit the width of the page,
-  //which leaves nothing to scroll up and down, unless that width is not counted.
-  @supports (overflow: clip) {
-    overflow-x: clip;
-  }
-
   &.pageView {
     max-width: 2000px;
     width: 80%;
@@ -1235,6 +1229,12 @@ $tagelharpa-diagram-tops-highest: map-merge($tagelharpa-diagram-tops, (6: 239px,
 
 //the Fit and Save buttons of the transposition controls (from folktabs-core)
 @import 'fit';
+
+//the row of scrolling notes, as wide as the screen (from folktabs-core)
+@import 'scrollingviewport';
+
+//the footer: the logo linking home, the players and GitHub (from folktabs-core)
+@import 'folktabsfooter';
 
 //bigger targets for the controls on a touch screen (from folktabs-core)
 @import 'touch';
