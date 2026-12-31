@@ -1,0 +1,11 @@
+%%abc-charset utf-8
+X:7
+T:ADA Chromatic Scale
+R:Exercise
+M:4/4
+L:1/4
+Q: 100
+K:C tuning=6
+| =A, _B, =B, =C | _D =D _E =E | =F _G =G _A | =A _B =B =c |
+| _d =d _e =e | =f _g =g _a | =a _a =g _g | =f =e _e =d |
+| _d =c =B _B | =A _A =G _G | =F =E _E =D | _D =C =B, _B, | =A,4 |]

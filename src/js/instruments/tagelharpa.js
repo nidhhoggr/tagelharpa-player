@@ -24,6 +24,19 @@ export const possibleTunings = Object.keys(TUNINGS);
 //have a style for each, in app.scss and scrollingnotes.scss
 export const getTuningAbbr = (tuningKey) => (TUNINGS[tuningKey] ? tuningKey.toLowerCase().replace(/#/g, "s") : undefined);
 
+//The song that plays the scale of each tuning (src/abc/Tuning_Scales): a chromatic scale from its lowest string up an
+//octave above its highest and back, which the "?" next to the tuning opens
+export const SCALE_TUNE_FILES = {
+  gCG: "01-gCG-Scale.abc",
+  DAD: "02-DAD-Scale.abc",
+  CGC: "03-CGC-Scale.abc",
+  "BF#B": "04-BFsB-Scale.abc",
+  BEB: "05-BEB-Scale.abc",
+  "A#D#A#": "06-AsDsAs-Scale.abc",
+  ADA: "07-ADA-Scale.abc",
+  "G#C#G#": "08-GsCsGs-Scale.abc",
+};
+
 //The names the notes of a tuning are given, with a flat for a black key
 const NOTE_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
 
@@ -107,6 +120,11 @@ export default class Tagelharpa extends Instrument {
 
   getTuningKeyAbbr() {
     return getTuningAbbr(this.tuningKey) || "invalidTuningKey";
+  }
+
+  //The song that plays the scale of the tuning (default: the one the instrument is in)
+  getScaleTuneFile({tuningKey = this.tuningKey} = {}) {
+    return SCALE_TUNE_FILES[tuningKey];
   }
 
   //The index of the string (0 is the lowest) that plays a pitch: the highest string whose open note is

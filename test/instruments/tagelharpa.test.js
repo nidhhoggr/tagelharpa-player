@@ -1,7 +1,7 @@
 import _ from "lodash";
 import fs from "fs";
 import path from "path";
-import Instrument, { possibleTunings, TUNINGS, getTuningAbbr, RELEASE_SECONDS } from "../../src/js/instruments/tagelharpa";
+import Instrument, { possibleTunings, TUNINGS, getTuningAbbr, RELEASE_SECONDS, SCALE_TUNE_FILES } from "../../src/js/instruments/tagelharpa";
 import { noteNameToPitch } from "folktabs-core/src/js/instruments/base";
 import { instrument as instrumentConfig } from "../../src/js/config/base";
 
@@ -279,3 +279,46 @@ describe("the open strings of the tagelharpa", () => {
     expect(make({ openStringMode: "nonsense" }).openStringMode).toBe("others");
   });
 });
+
+describe("the scale of each tuning", () => {
+  const abcjs = require("folktabs-core/src/js/abcjs");
+
+  const dir = path.join(__dirname, "../../src/abc/Tuning_Scales");
+  const pitchesOf = (file) => {
+    const abc = fs.readFileSync(path.join(dir, file), "utf8");
+    const tune = abcjs.renderAbcHeadless("*", abc, {})[0];
+    const sequence = tune.setUpAudio({ qpm: 100, defaultQpm: 100, voicesOff: true });
+    return { abc, pitches: sequence.tracks.flat().filter((event) => event.cmd === "note").map((event) => event.pitch) };
+  };
+
+  test("every tuning has a scale tune, and each is its own", () => {
+    expect(Object.keys(SCALE_TUNE_FILES)).toEqual(possibleTunings);
+    expect(_.uniq(Object.values(SCALE_TUNE_FILES))).toHaveLength(possibleTunings.length);
+  });
+
+  test("the instrument names the scale of the tuning it is in, or of the one it is asked for", () => {
+    const instrument = make();
+    expect(instrument.getScaleTuneFile()).toBe(SCALE_TUNE_FILES.gCG);
+    expect(instrument.getScaleTuneFile({ tuningKey: "DAD" })).toBe(SCALE_TUNE_FILES.DAD);
+    expect(instrument.getScaleTuneFile({ tuningKey: "nonsense" })).toBeUndefined();
+    instrument.setTuningKey("CGC");
+    expect(instrument.getScaleTuneFile({ tuningKey: instrument.tuningKey })).toBe(SCALE_TUNE_FILES.CGC);
+  });
+
+  test("the scale tunes are in a folder of their own", () => {
+    const files = fs.readdirSync(dir);
+    Object.values(SCALE_TUNE_FILES).forEach((file) => expect(files).toContain(file));
+  });
+
+  test.each(possibleTunings.map((key, index) => [key, index]))("%s: its scale is for that tuning, from its lowest note to its highest and back", (key, index) => {
+    const instrument = make({ tuningKeyIndex: index });
+    const { abc, pitches } = pitchesOf(SCALE_TUNE_FILES[key]);
+    expect(abc).toContain(`tuning=${index}`);
+    const { min, max } = instrument.pitchRange;
+    expect(_.min(pitches)).toBe(min);
+    expect(_.max(pitches)).toBe(max);
+    //every note of the range, up and then back down
+    expect(pitches).toEqual([..._.range(min, max + 1), ..._.range(max - 1, min - 1, -1)]);
+  });
+});
+

@@ -1236,5 +1236,8 @@ $tagelharpa-diagram-tops-highest: map-merge($tagelharpa-diagram-tops, (6: 239px,
 //the footer: the logo linking home, the players and GitHub (from folktabs-core)
 @import 'folktabsfooter';
 
+//the "?" next to the tuning, which opens the scale of the tuning (from folktabs-core)
+@import 'soundcontrols';
+
 //bigger targets for the controls on a touch screen (from folktabs-core)
 @import 'touch';
